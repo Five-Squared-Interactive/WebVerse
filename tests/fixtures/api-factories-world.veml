@@ -1,0 +1,21 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1">
+  <metadata>
+    <title>API Factories World (Story 9.3)</title>
+    <script>api-factories.js</script>
+    <script>api-factories-forged.js</script>
+    <script>api-factories-corpus.js</script>
+  </metadata>
+  <environment>
+    <background><color>#20304aff</color></background>
+    <!-- A ground plane so the world is navigable; the scripts build the
+         character + UI panel from script (CharacterEntity/CanvasEntity/etc.). -->
+    <entity xsi:type="planemesh" tag="ground">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="20" y="1" z="20"></scale>
+      </transform>
+      <color>#3a5a3aff</color>
+    </entity>
+  </environment>
+</veml>

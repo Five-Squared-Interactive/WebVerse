@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #85 (e2e, test 5) — a lighting-profile ROOM (declares no
+     `<environment-map>` — the #76 corpus decision stays scoped to that other
+     case) enclosing an opaque, near-mirror PBR asset. The whole room shell +
+     mirror ship in ONE glb (tooling/make-reflection-mirror-glb.mjs): every
+     wall/floor/ceiling panel is the SAME emissive red, self-lit independent
+     of the one KHR point light, so the probe's capture is angle-independent
+     AND immune to light-intensity tuning — however the mirror samples the
+     cube, once the probe has actually rendered the reflected color is
+     unmistakably red, never the neutral gray IBL the mirror starts with. -->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata>
+    <title>Reflection Profile Room</title>
+    <profile>lighting</profile>
+  </metadata>
+  <environment>
+    <background color="#101012ff"/>
+    <!-- yaw 0 faces +Z (firstPersonController.ts) — spawn on the -Z side of
+         the mirror so the default-facing camera looks straight at it. -->
+    <entry-point id="default">
+      <position x="0" y="0" z="-3"/>
+    </entry-point>
+
+    <asset tag="mirror-room" src="assets/reflection-mirror.glb">
+      <transform><position x="0" y="0" z="0"/></transform>
+    </asset>
+  </environment>
+</veml>

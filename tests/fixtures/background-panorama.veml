@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 3.1 e2e fixture — a PANORAMA background world. Namespace-less
+     (wire-dominant, A.3). The panorama references a small checked-in equirect
+     image (assets/panorama.png, 64x32, 2:1). It drives the CODE-SPLIT PhotoDome
+     chunk (the e2e positive direction) + skybox-derived IBL. A floor + glb give
+     grounding + a PBR surface; the dome must be non-pickable and non-walkable
+     (the player grounds on the floor, never the sky). -->
+<veml>
+  <metadata>
+    <title>Panorama World</title>
+  </metadata>
+  <environment>
+    <background>
+      <panorama>assets/panorama.png</panorama>
+    </background>
+
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#2a3042ff</color>
+    </entity>
+
+    <entity xsi:type="mesh" tag="prop">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1" z="3"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <mesh-name>prop</mesh-name>
+      <mesh-resource>assets/box.glb</mesh-resource>
+    </entity>
+  </environment>
+</veml>

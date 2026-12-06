@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #69 lighting-profile fixture — the VEML 4.0 counterpart of
+     embedded-light.veml. Declares <profile>lighting</profile> (§10 /
+     specs/veml/profiles/lighting.md), so the glb's KHR_lights_punctual point
+     light ('EmbeddedGlbLight') is HONORED and the Story 3.3 default rig stands
+     down: the e2e asserts the scene's only light is the glb's. The
+     profile-less sibling fixture pins the opposite (core default). -->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata>
+    <title>Embedded Light World 4.0</title>
+    <profile>lighting</profile>
+  </metadata>
+  <environment>
+    <background>
+      <color>#404850ff</color>
+    </background>
+    <entry-point id="default">
+      <position x="0" y="0" z="4"/>
+    </entry-point>
+
+    <primitive tag="floor" shape="plane" color="#2a3038ff">
+      <transform>
+        <position x="0" y="0" z="0"/>
+        <scale x="40" y="1" z="40"/>
+      </transform>
+    </primitive>
+
+    <asset tag="lit-glb" src="assets/embedded-light.glb">
+      <transform>
+        <position x="0" y="1" z="-3"/>
+      </transform>
+    </asset>
+  </environment>
+</veml>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A street with one car (the vehicles profile), for getting in, driving and getting out. -->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0"
+      xmlns:vehicle="http://www.fivesqd.com/schemas/veml/4.0/profiles/vehicles"
+      version="4.0">
+  <metadata>
+    <title>Car street</title>
+    <profile>vehicles</profile>
+  </metadata>
+  <environment>
+    <entry-point id="default"><position x="0" y="0" z="-4"/><rotation x="0" y="0" z="0" w="1"/></entry-point>
+    <primitive tag="street" shape="plane" color="#4a4a4fff">
+      <transform><scale x="400" y="1" z="400"/></transform>
+    </primitive>
+    <container tag="car" id="car">
+      <primitive tag="car-body" id="car-body" shape="cube" color="#2e6fb5ff">
+        <transform><position x="0" y="0.6" z="0"/><scale x="2" y="1.2" z="4"/></transform>
+      </primitive>
+      <vehicle:car speed="10" exit="left"/>
+    </container>
+  </environment>
+</veml>

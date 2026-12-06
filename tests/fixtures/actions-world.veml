@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A VEML 4.0 world that is interactive through the action bus (§8) and
+     carries an embedded web surface (§4.6): one script registering handlers,
+     a `use` binding, an entity whose on-load is an action, and an html
+     entity whose page posts a message. The e2e actions spec drives it. -->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata>
+    <title>Actions</title>
+    <script src="actions-game.js"/>
+    <input-binding input="use" action="game.use"/>
+  </metadata>
+  <environment>
+    <entry-point id="default">
+      <position x="0" y="0" z="0"/>
+      <rotation x="0" y="0" z="0" w="1"/>
+    </entry-point>
+    <primitive tag="floor" shape="plane" color="#3a5f3a">
+      <transform>
+        <position x="0" y="0" z="0"/>
+        <rotation x="0" y="0" z="0" w="1"/>
+        <scale x="40" y="1" z="40"/>
+      </transform>
+    </primitive>
+    <primitive tag="crate" id="crate-1" shape="cube" color="#8b5a2b" on-load="game.ready">
+      <transform>
+        <position x="1.5" y="0.5" z="6"/>
+        <rotation x="0" y="0" z="0" w="1"/>
+        <scale x="1" y="1" z="1"/>
+      </transform>
+    </primitive>
+    <html tag="panel" id="panel-1" url="html-panel.html" on-message="panel.hello">
+      <transform>
+        <position x="-1.5" y="1.6" z="6"/>
+        <rotation x="0" y="0" z="0" w="1"/>
+        <scale x="2" y="1.2" z="1"/>
+      </transform>
+    </html>
+  </environment>
+</veml>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The same world as view-look.veml, asking for no look: it declares the
+     profile and sets no hints:view, so nothing of the look is fetched. -->
+<veml version="4.0" xmlns="http://www.fivesqd.com/schemas/veml/4.0"
+      xmlns:hints="http://www.fivesqd.com/schemas/veml/4.0/profiles/client-hints">
+  <metadata>
+    <title>View Plain</title>
+    <profile>client-hints</profile>
+  </metadata>
+  <environment>
+    <background panorama="view-look-sky.hdr"/>
+    <hints:hints>
+      <hints:chat panel="hide"/>
+    </hints:hints>
+    <entry-point id="default">
+      <position x="0" y="1" z="0"/>
+      <rotation w="1" x="0" y="0" z="0"/>
+    </entry-point>
+    <primitive tag="deck" shape="plane" color="#30343cff">
+      <transform>
+        <position x="0" y="0" z="0"/>
+        <rotation w="1" x="0" y="0" z="0"/>
+        <scale x="12" y="1" z="12"/>
+      </transform>
+    </primitive>
+  </environment>
+</veml>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 5.4 IWER VR e2e — VR pointer world: left hand teleport, right hand ui.
+     A large floor for teleport-onto-ground; a portal slab placed for the ui
+     pointer to select (links to sibling world B). No sky mesh (color bg) so a
+     sky-pointing ray hits nothing (AC2 ground-only). -->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1">
+  <metadata>
+    <title>XR Pointer World</title>
+    <controlflags>
+      <left-vr-pointer>teleport</left-vr-pointer>
+      <right-vr-pointer>ui</right-vr-pointer>
+    </controlflags>
+  </metadata>
+  <environment>
+    <background><color>#20242eff</color></background>
+    <spawn>
+      <position x="0" y="0" z="0"></position>
+      <rotation x="0" y="0" z="0" w="1"></rotation>
+    </spawn>
+    <entity xsi:type="cubemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="-0.1" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="60" y="0.2" z="60"></scale>
+      </transform>
+      <color>#3a3f4bff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="portal-b">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1.5" z="-6"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="3" y="3" z="0.3"></scale>
+      </transform>
+      <link href="portal-b.veml">To World B</link>
+      <color>#4a7ad0ff</color>
+    </entity>
+  </environment>
+</veml>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 3.2 e2e fixture — a LITE-PROCEDURAL-SKY background with a bound sun.
+     Namespace-less (wire-dominant, A.3). The sky declares a distinct
+     day-sky-color + a sun-entity-tag="sun"; a directional `light` entity tagged
+     "sun" (rotated so its direction is non-trivial) is the sun the sky binds to
+     AFTER entities build. It drives the CODE-SPLIT skyChunk (the e2e positive
+     direction). A floor gives grounding (the dome must be non-pickable and
+     non-walkable — the player grounds on the floor, never the sky). -->
+<veml>
+  <metadata>
+    <title>Procedural Sky World</title>
+  </metadata>
+  <environment>
+    <background>
+      <lite-procedural-sky
+        sun-entity-tag="sun"
+        day-sky-color="#1a3a80ff"
+        day-horizon-color="#88b0e0ff"
+        sun-diameter="6" />
+    </background>
+
+    <!-- The sun the sky binds to: a directional light with a non-trivial
+         rotation so its direction (and thus the sky sun direction) is not axis
+         aligned. -->
+    <entity xsi:type="light" tag="sun">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="20" z="0"></position>
+        <rotation x="0.3" y="0.1" z="0" w="0.948"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <light-type>directional</light-type>
+      <color>#fff4e0ff</color>
+      <intensity>1</intensity>
+    </entity>
+
+    <!-- Walkable floor so the player grounds here, not on the 2000-unit dome. -->
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#2a3042ff</color>
+    </entity>
+  </environment>
+</veml>

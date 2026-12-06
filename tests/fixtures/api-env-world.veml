@@ -1,0 +1,31 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1">
+  <metadata>
+    <title>API Environment World (Story 9.1)</title>
+    <script>api-env.js</script>
+  </metadata>
+  <environment>
+    <background><color>#20304aff</color></background>
+    <!-- A VEML-authored POINT light tagged "sun" — the script swaps it to
+         Directional (a real class change) + sets its properties. -->
+    <entity xsi:type="light" tag="sun">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="10" z="0"></position>
+        <rotation x="0.3" y="0" z="0" w="0.954"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <light-type>point</light-type>
+      <color>#ffffffff</color>
+      <intensity>1</intensity>
+      <range>50</range>
+    </entity>
+    <!-- Scenery the script marks Static / Hidden / Physical. -->
+    <entity xsi:type="cubemesh" tag="scenery">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1" z="-3"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <color>#c0a080ff</color>
+    </entity>
+  </environment>
+</veml>

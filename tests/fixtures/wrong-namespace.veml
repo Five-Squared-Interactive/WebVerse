@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<veml xmlns="http://www.fivesqd.com/schemas/veml/9.9"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <metadata>
+    <title>From The Future</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>black</color>
+    </background>
+  </environment>
+</veml>

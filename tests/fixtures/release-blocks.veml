@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Nine solid city blocks ahead of the entry, each a model behind declared
+     bounds, for letting go of what the visitor has left behind. The model is a
+     unit cube centred on its origin, so each block of scale 8 stands at y = 4,
+     its top at 8. -->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata><title>Blocks left behind</title></metadata>
+  <environment>
+    <primitive tag="floor" shape="plane" color="#3a5f3aff">
+      <transform><position x="0" y="0" z="0"/><scale x="1200" y="1" z="1200"/></transform>
+    </primitive>
+    <asset tag="block--15-20" id="block--15-20" src="assets/box.glb">
+      <transform><position x="-15" y="4" z="20"/><scale x="8" y="8" z="8"/></transform>
+      <bounds center="0 0 0" size="1 1 1"/>
+    </asset>
+    <asset tag="block-0-20" id="block-0-20" src="assets/box.glb">
+      <transform><position x="0" y="4" z="20"/><scale x="8" y="8" z="8"/></transform>
+      <bounds center="0 0 0" size="1 1 1"/>
+    </asset>
+    <asset tag="block-15-20" id="block-15-20" src="assets/box.glb">
+      <transform><position x="15" y="4" z="20"/><scale x="8" y="8" z="8"/></transform>
+      <bounds center="0 0 0" size="1 1 1"/>
+    </asset>
+    <asset tag="block--15-35" id="block--15-35" src="assets/box.glb">
+      <transform><position x="-15" y="4" z="35"/><scale x="8" y="8" z="8"/></transform>
+      <bounds center="0 0 0" size="1 1 1"/>
+    </asset>
+    <asset tag="block-0-35" id="block-0-35" src="assets/box.glb">
+      <transform><position x="0" y="4" z="35"/><scale x="8" y="8" z="8"/></transform>
+      <bounds center="0 0 0" size="1 1 1"/>
+    </asset>
+    <asset tag="block-15-35" id="block-15-35" src="assets/box.glb">
+      <transform><position x="15" y="4" z="35"/><scale x="8" y="8" z="8"/></transform>
+      <bounds center="0 0 0" size="1 1 1"/>
+    </asset>
+    <asset tag="block--15-50" id="block--15-50" src="assets/box.glb">
+      <transform><position x="-15" y="4" z="50"/><scale x="8" y="8" z="8"/></transform>
+      <bounds center="0 0 0" size="1 1 1"/>
+    </asset>
+    <asset tag="block-0-50" id="block-0-50" src="assets/box.glb">
+      <transform><position x="0" y="4" z="50"/><scale x="8" y="8" z="8"/></transform>
+      <bounds center="0 0 0" size="1 1 1"/>
+    </asset>
+    <asset tag="block-15-50" id="block-15-50" src="assets/box.glb">
+      <transform><position x="15" y="4" z="50"/><scale x="8" y="8" z="8"/></transform>
+      <bounds center="0 0 0" size="1 1 1"/>
+    </asset>
+  </environment>
+</veml>

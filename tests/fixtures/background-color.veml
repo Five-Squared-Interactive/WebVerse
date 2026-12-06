@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 3.1 e2e fixture — a SOLID-COLOR background world. Namespace-less
+     (wire-dominant, A.3). The clear color is a hex color; the world also
+     carries a floor, a primitive, and a glb mesh so a neutral IBL has PBR to
+     light in a real browser. NOTE: a color world has NO panorama → it must
+     NEVER fetch the code-split PhotoDome chunk (the e2e negative direction). -->
+<veml>
+  <metadata>
+    <title>Background Color World</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#4080c0ff</color>
+    </background>
+
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#2a3042ff</color>
+    </entity>
+
+    <entity xsi:type="cubemesh" tag="box">
+      <transform xsi:type="scaletransform">
+        <position x="-2" y="1" z="2"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <color>#c04040ff</color>
+    </entity>
+
+    <!-- A glb mesh with PBR material, lit by the neutral IBL. -->
+    <entity xsi:type="mesh" tag="prop">
+      <transform xsi:type="scaletransform">
+        <position x="2" y="1" z="2"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <mesh-name>prop</mesh-name>
+      <mesh-resource>assets/box.glb</mesh-resource>
+    </entity>
+  </environment>
+</veml>

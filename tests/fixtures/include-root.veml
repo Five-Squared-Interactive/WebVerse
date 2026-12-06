@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata><title>Include root</title></metadata>
+  <environment>
+    <entry-point id="default"><position x="0" y="0" z="4"/><rotation x="0" y="0" z="0" w="1"/></entry-point>
+    <primitive tag="floor" shape="plane" color="#3a5f3aff">
+      <transform><position x="0" y="0" z="0"/><scale x="40" y="1" z="40"/></transform>
+    </primitive>
+    <container tag="annex" id="annex">
+      <transform><position x="10" y="0" z="0"/></transform>
+      <include href="include-annex.veml"/>
+    </container>
+    <container tag="gone" id="gone">
+      <transform><position x="-10" y="0" z="0"/></transform>
+      <include href="include-missing.veml"/>
+    </container>
+  </environment>
+</veml>

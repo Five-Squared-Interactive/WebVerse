@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A world with no planet that asks for a look: a high-dynamic-range sky
+     (written by tests/e2e/globalSetup.ts beside this file), bloom, a fixed
+     exposure, and the sun's flare toward its one directional light. -->
+<veml version="4.0" xmlns="http://www.fivesqd.com/schemas/veml/4.0"
+      xmlns:hints="http://www.fivesqd.com/schemas/veml/4.0/profiles/client-hints">
+  <metadata>
+    <title>View Look</title>
+    <profile>client-hints</profile>
+  </metadata>
+  <environment>
+    <background panorama="view-look-sky.hdr"/>
+    <hints:hints>
+      <hints:view exposure="1.4" bloom="0.8" sun-flare="0.5"/>
+    </hints:hints>
+    <entry-point id="default">
+      <position x="0" y="1" z="0"/>
+      <rotation w="1" x="0" y="0" z="0"/>
+    </entry-point>
+    <primitive tag="deck" shape="plane" color="#30343cff">
+      <transform>
+        <position x="0" y="0" z="0"/>
+        <rotation w="1" x="0" y="0" z="0"/>
+        <scale x="12" y="1" z="12"/>
+      </transform>
+    </primitive>
+  </environment>
+</veml>

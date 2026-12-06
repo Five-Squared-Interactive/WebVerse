@@ -1,0 +1,9 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1">
+  <metadata>
+    <title>API Many Entities World</title>
+    <script>api-entity-many.js</script>
+  </metadata>
+  <environment>
+    <background><color>#0a0a14ff</color></background>
+  </environment>
+</veml>

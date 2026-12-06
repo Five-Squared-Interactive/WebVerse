@@ -1,94 +1,50 @@
 {
-  "author": {
-    "name": "Five Squared Interactive"
-  },
-  "name": "webverse",
-  "description": "WebVerse Desktop Application",
-  "keywords": [
-    "WebVerse",
-    "Application",
-    "Web Wide Worlds"
-  ],
-  "version": "3.0.1",
+  "name": "@fivesqd/webverse",
+  "version": "0.1.0",
   "license": "MIT",
-  "repository": {
-    "url": "https://github.com/Five-Squared-Interactive/WebVerse"
-  },
-  "devDependencies": {
-    "electron": "^37.4.0",
-    "electron-builder": "^24.6.4"
-  },
-  "main": "main.js",
+  "type": "module",
+  "description": "WebVerse — VEML world shell (Babylon.js ES6, web + Electron packaging); imported from the v4 prototype (#38)",
   "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --publish always"
-  },
-  "build": {
-    "appId": "com.fivesqd.webverse",
-    "icon": "images/WebVerse.png",
-    "productName": "WebVerse",
-    "copyright": "Copyright © 2026 Five Squared Interactive",
-    "nsis": {
-      "oneClick": true,
-      "allowElevation": true,
-      "deleteAppDataOnUninstall": true,
-      "displayLanguageSelector": true,
-      "perMachine": false,
-      "shortcutName": "WebVerse",
-      "warningsAsErrors": true,
-      "runAfterFinish": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
-    },
-    "win": {
-      "publish": [
-        "github"
-      ],
-      "extraResources": [
-        {
-          "from": "Runtimes/Desktop/",
-          "to": "../Runtimes/Desktop/"
-        },
-        {
-          "from": "webverse.config",
-          "to": "../webverse.config"
-        },
-        {
-          "from": ".wv-settings",
-          "to": "../.wv-settings"
-        }
-      ]
-    },
-    "mac": {
-      "publish": [
-        "github"
-      ],
-      "category": "public.app-category.utilities",
-      "hardenedRuntime": true,
-      "gatekeeperAssess": false,
-      "entitlements": "build/entitlements.mac.plist",
-      "entitlementsInherit": "build/entitlements.mac.plist",
-      "notarize": false,
-      "extraResources": [
-        {
-          "from": "Runtimes/Desktop-Mac/",
-          "to": "../Runtimes/Desktop-Mac/"
-        },
-        {
-          "from": "webverse.config",
-          "to": "../Resources/webverse.config"
-        },
-        {
-          "from": ".wv-settings",
-          "to": "../.wv-settings"
-        }
-      ]
-    },
-    "afterPack": "build/notarize.js",
-    "afterSign": "build/notarize.js"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && vite build --config vite.boot.config.ts && vite build --config vite.outer.config.ts && node tooling/write-migration-page.mjs && node tooling/install-blender-runtime.mjs && node tooling/check-bundle-budget.mjs && node tooling/check-outer-bundle.mjs",
+    "preview": "node tooling/static-server.mjs",
+    "app": "npm run build && node tooling/install-blender-runtime.mjs --local && node tooling/static-server.mjs --port 4173 --cors",
+    "app:handoff": "node tooling/app-handoff.mjs",
+    "lint": "node tooling/check-shader-imports.mjs",
+    "check:budget": "node tooling/check-bundle-budget.mjs",
+    "smoke": "node tooling/boot-smoke.mjs",
+    "test:unit": "vitest run tests/unit",
+    "test:requirements": "vitest run tests/requirements",
+    "test:e2e": "playwright test",
+    "test": "node tooling/check-shader-imports.mjs && vitest run tests/unit && vitest run tests/requirements"
   },
   "dependencies": {
-    "electron-updater": "^6.3.4",
-    "ps-node": "latest"
+    "@babylonjs/core": "^9.15.0",
+    "@babylonjs/havok": "1.3.14",
+    "@babylonjs/ktx2decoder": "9.22.2",
+    "@babylonjs/loaders": "^9.15.0",
+    "@fivesqd/ingest": "^0.1.0",
+    "@fivesqd/veml-parse": "^0.1.0",
+    "@fivesqd/worldsync": "^3.0.0",
+    "@jitl/quickjs-singlefile-browser-release-sync": "^0.32.0",
+    "babylonjs-ktx2decoder": "9.22.2",
+    "quickjs-emscripten-core": "^0.32.0"
+  },
+  "devDependencies": {
+    "@fivesqd/conformance": "^0.1.0",
+    "@jitl/quickjs-singlefile-cjs-debug-sync": "^0.32.0",
+    "@knervous/blender-web": "0.0.5",
+    "@playwright/test": "^1.61.1",
+    "@types/node": "^22.20.0",
+    "@types/pngjs": "^6.0.5",
+    "@types/ws": "^8",
+    "assimpjs": "^0.0.10",
+    "iwer": "^2.3.0",
+    "jsdom": "^29.1.1",
+    "pngjs": "^7.0.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.1.3",
+    "vitest": "^4.1.10",
+    "ws": "^8.21.3"
   }
 }

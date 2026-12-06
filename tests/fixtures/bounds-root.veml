@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata><title>Bounds root</title></metadata>
+  <environment>
+    <primitive tag="floor" shape="plane" color="#3a5f3aff">
+      <transform><position x="0" y="0" z="0"/><scale x="600" y="1" z="600"/></transform>
+    </primitive>
+    <asset tag="statue" id="statue" src="assets/box.glb">
+      <transform><position x="0" y="0" z="-200"/></transform>
+      <bounds center="0 0.5 0" size="1 1 1"/>
+    </asset>
+    <container tag="annex" id="annex">
+      <transform><position x="200" y="0" z="0"/></transform>
+      <bounds size="10 4 10"/>
+      <include href="include-annex.veml"/>
+    </container>
+  </environment>
+</veml>

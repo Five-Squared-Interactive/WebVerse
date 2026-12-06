@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata>
+    <title>Lod root</title>
+    <prototype name="chair" href="prototype-chair.vemlp"/>
+  </metadata>
+  <environment>
+    <primitive tag="floor" shape="plane" color="#3a5f3aff">
+      <transform><position x="0" y="0" z="0"/><scale x="600" y="1" z="600"/></transform>
+    </primitive>
+    <lod tag="hero" id="hero">
+      <transform><position x="0" y="0" z="-10"/></transform>
+      <primitive tag="plinth" shape="cube"/>
+      <level range="0"><primitive tag="hero-near" shape="sphere" color="#ff4040"/></level>
+      <level range="50"><asset tag="hero-mid" src="assets/golden-materials.glb"/></level>
+      <level range="150"><primitive tag="hero-far" shape="cube" color="#888888"/></level>
+    </lod>
+    <container tag="annex" id="annex">
+      <transform><position x="20" y="0" z="0"/></transform>
+      <include href="include-annex.veml"/>
+    </container>
+    <container tag="chair-a"><transform><position x="-4" y="0" z="0"/></transform><instance prototype="chair"/></container>
+  </environment>
+</veml>

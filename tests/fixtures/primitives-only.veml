@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 2.3 pure-primitive fixture. Used for two asserts:
+     (1) walking on a PRIMITIVE floor (planemesh) at the origin column;
+     (2) the NEGATIVE chunk assert — a world with NO mesh entities must
+     never fetch the code-split glTF loader chunk. No mesh-resource anywhere. -->
+<veml>
+  <metadata>
+    <title>Primitives Only Fixture</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#1a2030ff</color>
+    </background>
+
+    <!-- Primitive FLOOR spanning the origin column (AC4, no glb). -->
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#3a5f3aff</color>
+    </entity>
+
+    <entity xsi:type="cubemesh" tag="marker">
+      <transform xsi:type="scaletransform">
+        <position x="3" y="0.5" z="3"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <color>#c05a3cff</color>
+    </entity>
+  </environment>
+</veml>

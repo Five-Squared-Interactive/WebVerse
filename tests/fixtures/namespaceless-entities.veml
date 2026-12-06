@@ -1,0 +1,47 @@
+<veml>
+  <metadata>
+    <title>Namespace-less Entities</title>
+    <script>Scripts/index.js</script>
+  </metadata>
+  <environment>
+    <background>
+      <panorama>images/sky.png</panorama>
+    </background>
+    <entity xsi:type="container" tag="root">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <entity xsi:type="mesh" tag="statue" id="6f1b6b3e-8f5f-4a44-9b56-6cf7160afdfb">
+        <transform xsi:type="sizetransform">
+          <position x="2" y="0" z="3"></position>
+          <rotation></rotation>
+          <size x="4" y="2" z="4"></size>
+        </transform>
+        <mesh-name>statue</mesh-name>
+        <mesh-resource>assets/statue.glb</mesh-resource>
+        <mesh-resource>https://cdn.example.com/shared/statue-tex.bin</mesh-resource>
+      </entity>
+      <entity xsi:type="audio" tag="ambience">
+        <transform xsi:type="scaletransform">
+          <position x="0" y="1" z="0"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale></scale>
+        </transform>
+        <audio-file>audio/wind.ogg?v=2</audio-file>
+        <auto-play>true</auto-play>
+        <loop>true</loop>
+        <volume>0.5</volume>
+      </entity>
+    </entity>
+    <entity xsi:type="cubemesh" tag="pedestal">
+      <transform xsi:type="scaletransform">
+        <position x="2" y="0" z="3"></position>
+        <rotation x="0" y="0.7071068" z="0" w="0.7071068"></rotation>
+        <scale x="1" y="0.5" z="1"></scale>
+      </transform>
+      <color>gray</color>
+    </entity>
+  </environment>
+</veml>

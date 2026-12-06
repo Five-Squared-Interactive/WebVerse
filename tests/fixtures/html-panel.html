@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>panel</title>
+    <style>
+      body { margin: 0; font: 16px system-ui, sans-serif; background: #f3efe6; color: #222; padding: 12px; }
+    </style>
+  </head>
+  <body>
+    <p data-panel-text>An embedded page inside a world.</p>
+    <script>
+      // The sandboxed page's only way to speak: postMessage to the world, which
+      // fires the entity's on-message action with this payload.
+      parent.postMessage({ msg: 'hi' }, '*');
+    </script>
+  </body>
+</html>

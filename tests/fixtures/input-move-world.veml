@@ -1,0 +1,18 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1">
+  <metadata>
+    <title>Input Move World</title>
+    <script>input-move.js</script>
+    <inputevent input="key" event="OnKey(?)" />
+  </metadata>
+  <environment>
+    <background><color>#20304aff</color></background>
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="80" y="1" z="80"></scale>
+      </transform>
+      <color>#3a5f3aff</color>
+    </entity>
+  </environment>
+</veml>

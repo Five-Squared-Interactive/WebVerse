@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The world a visitor lands in when the page around the client names it
+     as its lobby and no world is asked for. It is an ordinary world, kept
+     light: a sky, a floor, a wall, and three doors with their names over
+     them. No models, no scripts, nothing to fetch but this document. Each
+     door is a link to a world beside it. A host page with a lobby of its own
+     names that one instead.
+
+     A door here is five boxes and a sign: two posts and a lintel, the leaf
+     that carries the link, a board, and the name on it. The visitor starts
+     on the path, nine metres from the doors and facing them: near enough to
+     read the names, far enough back that all three doors are in view.
+
+     Three things here are as they are because of how the client draws:
+
+     - A name is drawn on a picture twice as wide as it is tall, whatever
+       the shape of the plane it is put on. So each sign is that shape (1.5
+       by 0.75), which leaves its letters unstretched, and the letters are
+       sized so the longest name fits the picture's width.
+     - No light is declared. A world with none gets the client's own two
+       lights, one of them an even fill from above, so every wall is lit
+       alike. A single sun of the world's own would leave the walls that
+       face away from it black.
+     - Each sign is tipped a half turn about its own width (rotation
+       x="1" w="0"). A plain text plane reads upside down in this client: it
+       draws the plane's picture without turning it over. Left and right are
+       as written, so the tip, which turns top and bottom over and nothing
+       else, is what puts a sign right. A roll about the way it faces would
+       turn it upright and mirror it. -->
+<veml xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <metadata>
+    <title>Home base</title>
+  </metadata>
+  <environment>
+    <background>
+      <lite-procedural-sky day-night-cycle-enabled="false"
+                           sun-enabled="true" sun-diameter="3"
+                           ground-enabled="true" ground-color="#8f8676"
+                           day-horizon-color="#e9d8c4" day-sky-color="#5b8fc7"
+                           clouds-enabled="true" stars-enabled="false"
+                           moon-enabled="false" />
+    </background>
+
+    <spawn>
+      <position x="0" y="0" z="-2"></position>
+      <rotation x="0" y="0" z="0" w="1"></rotation>
+    </spawn>
+
+    <!-- The floor: warm boards, with a darker path from the start to the doors. -->
+    <entity xsi:type="cubemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="-0.1" z="1"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="22" y="0.2" z="20"></scale>
+      </transform>
+      <color>#b59f7eff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="path">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0.005" z="0.5"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="2.2" y="0.01" z="11"></scale>
+      </transform>
+      <color>#8c7558ff</color>
+    </entity>
+
+    <!-- The wall the doors stand in, and two short ones that close the far corners. -->
+    <entity xsi:type="cubemesh" tag="wall-back">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1.7" z="7.4"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="16" y="3.4" z="0.3"></scale>
+      </transform>
+      <color>#d9cfbdff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="wall-left">
+      <transform xsi:type="scaletransform">
+        <position x="-8" y="1.7" z="4.4"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="0.3" y="3.4" z="6"></scale>
+      </transform>
+      <color>#cfc4b0ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="wall-right">
+      <transform xsi:type="scaletransform">
+        <position x="8" y="1.7" z="4.4"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="0.3" y="3.4" z="6"></scale>
+      </transform>
+      <color>#cfc4b0ff</color>
+    </entity>
+
+    <!-- Door: Overlook. -->
+    <entity xsi:type="cubemesh" tag="overlook-post-left">
+      <transform xsi:type="scaletransform">
+        <position x="-5.25" y="1.2" z="7.1"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="0.18" y="2.4" z="0.3"></scale>
+      </transform>
+      <color>#3b3128ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="overlook-post-right">
+      <transform xsi:type="scaletransform">
+        <position x="-3.75" y="1.2" z="7.1"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="0.18" y="2.4" z="0.3"></scale>
+      </transform>
+      <color>#3b3128ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="overlook-lintel">
+      <transform xsi:type="scaletransform">
+        <position x="-4.5" y="2.49" z="7.1"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.68" y="0.18" z="0.3"></scale>
+      </transform>
+      <color>#3b3128ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="door-overlook">
+      <transform xsi:type="scaletransform">
+        <position x="-4.5" y="1.2" z="7.12"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.32" y="2.4" z="0.12"></scale>
+      </transform>
+      <link href="../overlook/index.veml">Overlook</link>
+      <color>#4f46e5ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="overlook-board">
+      <transform xsi:type="scaletransform">
+        <position x="-4.5" y="2.99" z="7.15"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.7" y="0.78" z="0.06"></scale>
+      </transform>
+      <color>#1f2430ff</color>
+    </entity>
+    <entity xsi:type="canvas" tag="overlook-sign">
+      <transform xsi:type="scaletransform">
+        <position x="-4.5" y="2.99" z="7.1"></position>
+        <rotation x="1" y="0" z="0" w="0"></rotation>
+        <scale x="1.5" y="0.75" z="1"></scale>
+      </transform>
+      <entity xsi:type="text" tag="overlook-name"
+              text="Overlook" font-size="56" color="#ffffffff"
+              text-align-horizontal="center" text-align-vertical="center">
+        <transform xsi:type="canvastransform">
+          <position-percent x="0.5" y="0.5"></position-percent>
+          <size-percent x="1" y="1"></size-percent>
+        </transform>
+      </entity>
+    </entity>
+
+    <!-- Door: The falls. -->
+    <entity xsi:type="cubemesh" tag="falls-post-left">
+      <transform xsi:type="scaletransform">
+        <position x="-0.75" y="1.2" z="7.1"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="0.18" y="2.4" z="0.3"></scale>
+      </transform>
+      <color>#3b3128ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="falls-post-right">
+      <transform xsi:type="scaletransform">
+        <position x="0.75" y="1.2" z="7.1"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="0.18" y="2.4" z="0.3"></scale>
+      </transform>
+      <color>#3b3128ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="falls-lintel">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="2.49" z="7.1"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.68" y="0.18" z="0.3"></scale>
+      </transform>
+      <color>#3b3128ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="door-falls">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1.2" z="7.12"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.32" y="2.4" z="0.12"></scale>
+      </transform>
+      <link href="../Gullfoss/index.veml">The falls</link>
+      <color>#0f766eff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="falls-board">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="2.99" z="7.15"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.7" y="0.78" z="0.06"></scale>
+      </transform>
+      <color>#1f2430ff</color>
+    </entity>
+    <entity xsi:type="canvas" tag="falls-sign">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="2.99" z="7.1"></position>
+        <rotation x="1" y="0" z="0" w="0"></rotation>
+        <scale x="1.5" y="0.75" z="1"></scale>
+      </transform>
+      <entity xsi:type="text" tag="falls-name"
+              text="The falls" font-size="56" color="#ffffffff"
+              text-align-horizontal="center" text-align-vertical="center">
+        <transform xsi:type="canvastransform">
+          <position-percent x="0.5" y="0.5"></position-percent>
+          <size-percent x="1" y="1"></size-percent>
+        </transform>
+      </entity>
+    </entity>
+
+    <!-- Door: A small example. -->
+    <entity xsi:type="cubemesh" tag="example-post-left">
+      <transform xsi:type="scaletransform">
+        <position x="3.75" y="1.2" z="7.1"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="0.18" y="2.4" z="0.3"></scale>
+      </transform>
+      <color>#3b3128ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="example-post-right">
+      <transform xsi:type="scaletransform">
+        <position x="5.25" y="1.2" z="7.1"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="0.18" y="2.4" z="0.3"></scale>
+      </transform>
+      <color>#3b3128ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="example-lintel">
+      <transform xsi:type="scaletransform">
+        <position x="4.5" y="2.49" z="7.1"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.68" y="0.18" z="0.3"></scale>
+      </transform>
+      <color>#3b3128ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="door-example">
+      <transform xsi:type="scaletransform">
+        <position x="4.5" y="1.2" z="7.12"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.32" y="2.4" z="0.12"></scale>
+      </transform>
+      <link href="../veml40-example/index.veml">A small example</link>
+      <color>#b45309ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="example-board">
+      <transform xsi:type="scaletransform">
+        <position x="4.5" y="2.99" z="7.15"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.7" y="0.78" z="0.06"></scale>
+      </transform>
+      <color>#1f2430ff</color>
+    </entity>
+    <entity xsi:type="canvas" tag="example-sign">
+      <transform xsi:type="scaletransform">
+        <position x="4.5" y="2.99" z="7.1"></position>
+        <rotation x="1" y="0" z="0" w="0"></rotation>
+        <scale x="1.5" y="0.75" z="1"></scale>
+      </transform>
+      <entity xsi:type="text" tag="example-name"
+              text="A small example" font-size="56" color="#ffffffff"
+              text-align-horizontal="center" text-align-vertical="center">
+        <transform xsi:type="canvastransform">
+          <position-percent x="0.5" y="0.5"></position-percent>
+          <size-percent x="1" y="1"></size-percent>
+        </transform>
+      </entity>
+    </entity>
+  </environment>
+</veml>

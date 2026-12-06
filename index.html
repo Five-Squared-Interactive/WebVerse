@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <link rel="icon" type="image/png" href="./webverse-icon.png" />
+    <title>WebVerse</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #101014;
+      }
+      #renderCanvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+        outline: none;
+      }
+      /* Story 4.1 — instant inline splash (critical CSS; paints before the
+         runtime chunk arrives). The runtime feedback surface ADOPTS this
+         container (same node) for the loading overlay + error card. Themeable
+         via the --webverse-feedback-* custom properties (the default surface
+         is private/swappable — embedders opt out — so the webverse- naming is
+         the allowed implementation-identifier exception, like the log prefix). */
+      #webverse-feedback {
+        position: fixed;
+        inset: 0;
+        z-index: 10; /* below the debug HUD (20) */
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        background: var(--webverse-feedback-bg, #101014);
+        color: var(--webverse-feedback-fg, #dfe3ea);
+        font: 14px/1.5 system-ui, sans-serif;
+        text-align: center;
+        pointer-events: none; /* never eat canvas input; buttons re-enable */
+      }
+      #webverse-feedback[data-webverse-feedback-state='hidden'] {
+        display: none;
+      }
+      #webverse-feedback .webverse-feedback-spinner {
+        width: 24px;
+        height: 24px;
+        border: 3px solid rgba(223, 227, 234, 0.25);
+        border-top-color: var(--webverse-feedback-accent, #7aa2ff);
+        border-radius: 50%;
+        animation: webverse-feedback-spin 0.9s linear infinite;
+      }
+      @keyframes webverse-feedback-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      #webverse-feedback button {
+        pointer-events: auto;
+        font: inherit;
+        color: inherit;
+        background: transparent;
+        border: 1px solid var(--webverse-feedback-fg, #dfe3ea);
+        border-radius: 4px;
+        padding: 6px 16px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- tabindex + focus-on-load: keyboard listeners must not lose to DevTools focus (lessons-learned §8) -->
+    <canvas id="renderCanvas" tabindex="0"></canvas>
+    <!-- Story 4.1 — inline splash: shows BEFORE any JS (no blank-white gap on
+         the self-boot path); the runtime takes over this exact container. -->
+    <div id="webverse-feedback" data-webverse-feedback-state="splash" role="status" aria-live="polite">
+      <div class="webverse-feedback-spinner" aria-hidden="true"></div>
+      <p>Loading&#8230;</p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

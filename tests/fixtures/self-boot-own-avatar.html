@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- A self-boot page whose host says what the visitor wears: the room world,
+     with `visitor-avatar` on <veml-world>. The shell presents that avatar
+     to the room, and the others draw this visitor in it. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Self-Boot Own Avatar</title>
+    <style>
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #101014; }
+      #renderCanvas { width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+      #webverse-feedback {
+        position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 12px;
+        background: var(--webverse-feedback-bg, #101014); color: var(--webverse-feedback-fg, #dfe3ea);
+        font: 14px/1.5 system-ui, sans-serif; text-align: center; pointer-events: none;
+      }
+      #webverse-feedback[data-webverse-feedback-state='hidden'] { display: none; }
+      #webverse-feedback .webverse-feedback-spinner {
+        width: 24px; height: 24px; border: 3px solid rgba(223, 227, 234, 0.25);
+        border-top-color: var(--webverse-feedback-accent, #7aa2ff); border-radius: 50%;
+        animation: webverse-feedback-spin 0.9s linear infinite;
+      }
+      @keyframes webverse-feedback-spin { to { transform: rotate(360deg); } }
+      #webverse-feedback button {
+        pointer-events: auto; font: inherit; color: inherit; background: transparent;
+        border: 1px solid var(--webverse-feedback-fg, #dfe3ea); border-radius: 4px; padding: 6px 16px; cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="renderCanvas" tabindex="0"></canvas>
+    <div id="webverse-feedback" data-webverse-feedback-state="splash" role="status" aria-live="polite">
+      <div class="webverse-feedback-spinner" aria-hidden="true"></div>
+      <p>Loading&#8230;</p>
+    </div>
+    <veml-world src="/fixtures/worldsync-world.veml" visitor-name="Wearer" visitor-avatar="https://avatars.e2e.test/mine.glb"></veml-world>
+    <script type="module" src="/webverse-boot.js"></script>
+  </body>
+</html>

@@ -1,0 +1,1286 @@
+/* Copyright (c) 2019-2026 Five Squared Interactive */
+/* SPDX-License-Identifier: MIT */
+
+/* The page around a world frame. The world fills the window; a bar and a
+   few panels of frosted glass float over it. On a wide window the bar sits
+   at the bottom, out of the way of the world's own controls at the top; on
+   a narrow one it sits at the top, clear of the thumbs. */
+
+/* The two faces are served from this page's own origin: its policy lets it
+   load fonts from nowhere else. Both are under the SIL Open Font License
+   (fonts/*-LICENSE.txt). */
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('./fonts/inter-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Source Sans 3';
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+  src: url('./fonts/source-sans-3-latin-wght-normal.woff2') format('woff2');
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #20242c;
+}
+
+/* The look follows the device until the visitor chooses one in the menu,
+   which sets data-theme on #outer. */
+#outer {
+  /* The sketch's glass is 0.62 light and 0.55 dark. Both are 0.72 here: at the
+     sketch's values the words fall under 4.5 to 1 over a world that is all
+     black (light glass) or all white (dark glass). */
+  --glass: rgb(255 255 255 / 0.72);
+  --glass-solid: rgb(250 249 246 / 0.94);
+  --glass-line: rgb(255 255 255 / 0.75);
+  --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.28);
+  --fg: #1f1d1a;
+  --fg-soft: #3a372f;
+  --chip: rgb(31 29 26 / 0.09);
+  --line: rgb(31 29 26 / 0.16);
+  --field: rgb(255 255 255 / 0.55);
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --on-primary: #ffffff;
+  --link: #3730a3;
+  --focus: #4338ca;
+  --focus-halo: #ffffff;
+
+  position: fixed;
+  inset: 0;
+  color: var(--fg);
+  font:
+    400 16px/1.45 'Source Sans 3',
+    system-ui,
+    sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  #outer:not([data-theme='light']) {
+    --glass: rgb(24 24 30 / 0.72);
+    --glass-solid: rgb(28 28 34 / 0.94);
+    --glass-line: rgb(255 255 255 / 0.18);
+    --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.5);
+    --fg: #f4f2ec;
+    --fg-soft: #d6d2c8;
+    --chip: rgb(255 255 255 / 0.13);
+    --line: rgb(255 255 255 / 0.18);
+    --field: rgb(255 255 255 / 0.1);
+    --primary: #5a5de8;
+    --primary-hover: #4f46e5;
+    --link: #c7d2fe;
+    --focus: #c7d2fe;
+    --focus-halo: #1b1b22;
+  }
+}
+#outer[data-theme='dark'] {
+  --glass: rgb(24 24 30 / 0.72);
+  --glass-solid: rgb(28 28 34 / 0.94);
+  --glass-line: rgb(255 255 255 / 0.18);
+  --glass-shadow: 0 8px 32px rgb(0 0 0 / 0.5);
+  --fg: #f4f2ec;
+  --fg-soft: #d6d2c8;
+  --chip: rgb(255 255 255 / 0.13);
+  --line: rgb(255 255 255 / 0.18);
+  --field: rgb(255 255 255 / 0.1);
+  --primary: #5a5de8;
+  --primary-hover: #4f46e5;
+  --link: #c7d2fe;
+  --focus: #c7d2fe;
+  --focus-halo: #1b1b22;
+}
+
+#outer [hidden] {
+  display: none !important;
+}
+
+/* The page's own things are controls, not text: dragging across them or
+   double-clicking one selects nothing, and a thumb's tap leaves no grey
+   flash. Everything the page shows is built inside #outer. This is the one
+   place the sheet says "none". */
+#outer {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Every field the visitor types in or copies from stays selectable, said
+   outright so nothing inherited can take it away: the address, the name,
+   the link to copy, a service's address, their own site's. */
+#outer input,
+#outer textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* The page's own pictures and links are not dragged off it. */
+#outer img,
+#outer a {
+  -webkit-user-drag: none;
+}
+
+/* The world. */
+#outer-stage,
+#outer-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+/* A frame in which no place ever opened is put out of sight: what the
+   client draws with no world in it reads as a broken place. The page's own
+   plain ground is what is left behind its message. */
+#outer-stage[data-blank] #outer-frame {
+  visibility: hidden;
+}
+/* While the file panel is open, a file dragged over the world is the page's to take. */
+#outer[data-catching] #outer-frame {
+  pointer-events: none;
+}
+
+/* Behind an open panel and over the world: a click here closes the panel. */
+#outer-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+/* What is opening, before the place has anything of its own to show. Over
+   the page's own dark ground, so its colours do not follow the look. */
+#outer-loading {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  /* As wide as its words before they wrap: placed at 50% from the left, a box is otherwise held to the half of
+     the window to its right. */
+  width: max-content;
+  max-width: calc(100% - 48px);
+  color: #f4f2ec;
+  font:
+    600 18px/1.3 Inter,
+    system-ui,
+    sans-serif;
+  text-align: center;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.6);
+  overflow-wrap: anywhere;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+/* A quiet mark that something is on its way: a short line with a light running along it. */
+#outer-loading::after {
+  content: '';
+  width: 96px;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgb(244 242 236 / 0.25) 0 40%, #f4f2ec 50%, rgb(244 242 236 / 0.25) 60% 100%) 0 0 / 200% 100%;
+  animation: outer-loading 1.6s linear infinite;
+}
+@keyframes outer-loading {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #outer-loading::after {
+    animation: none;
+  }
+}
+/* Said over the middle of the world to a visitor who has not clicked it yet.
+   It is never in the way of that click. */
+#outer-cue {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  width: max-content;
+  max-width: calc(100% - 48px);
+  margin: 0;
+  padding: 14px 24px;
+  border-radius: 28px;
+  font:
+    600 17px/1.2 Inter,
+    system-ui,
+    sans-serif;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* Glass: everything of the page's that floats over the world. */
+.outer-glass {
+  box-sizing: border-box;
+  border: 1px solid var(--glass-line);
+  background: var(--glass);
+  box-shadow: var(--glass-shadow);
+  color: var(--fg);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+/* A browser that cannot blur gets glass it can read through nothing. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .outer-glass {
+    background: var(--glass-solid);
+  }
+}
+
+#outer button,
+#outer input {
+  font: inherit;
+  color: inherit;
+}
+#outer button {
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+/* Two tones, so the ring shows over a world of any colour: the ring, and a halo of the other tone inside it. */
+#outer button:focus-visible,
+#outer input:focus-visible,
+#outer a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-halo);
+}
+#outer h2 {
+  margin: 0;
+  font:
+    700 24px/1.15 Inter,
+    system-ui,
+    sans-serif;
+}
+#outer p {
+  margin: 0;
+}
+.outer-icon {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The three kinds of button. */
+#outer .outer-primary {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  height: 48px;
+  padding: 0 24px;
+  border-radius: 24px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font:
+    600 16px/1 Inter,
+    system-ui,
+    sans-serif;
+  white-space: nowrap;
+}
+#outer .outer-primary:hover {
+  background: var(--primary-hover);
+}
+#outer .outer-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+#outer .outer-quiet {
+  flex: 0 0 auto;
+  height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  font:
+    600 15px/1 Inter,
+    system-ui,
+    sans-serif;
+  white-space: nowrap;
+}
+#outer .outer-quiet:hover,
+#outer .outer-icon-button:hover,
+#outer .outer-row:hover {
+  background: var(--chip);
+}
+/* Back with nowhere of the page's own to go back to. */
+#outer .outer-icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#outer .outer-icon-button:disabled:hover {
+  background: transparent;
+}
+#outer .outer-icon-button {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 22px;
+}
+
+/* The bar. */
+#outer-bar {
+  position: absolute;
+  left: 50%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* Wide enough that the address, the widest thing in it, has room: at 1040 px, with the two worded buttons
+     named, the address has about 426 px; with only their pictures, about 520 px. */
+  width: min(1040px, calc(100% - 24px));
+  min-height: 56px;
+  padding: 0 6px;
+  border-radius: 28px;
+  transform: translateX(-50%);
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease;
+}
+/* A place whose frame offers its own Enter VR button: the button sits at the bar's right end, inside the frame,
+   which this page cannot move, so the bar leaves it 44 px and a gap on each side. */
+#outer[data-vr] #outer-bar {
+  width: min(1040px, calc(100% - 136px));
+}
+/* In full screen the bar is moved off its edge of the screen, out of sight but still in the tab order: focus
+   in it brings it back. The strip along that edge is how the pointer, or a tap, asks it back. */
+#outer[data-bar-away] #outer-bar {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, calc(100% + 32px));
+}
+#outer-edge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  height: 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #outer-bar {
+    transition: none;
+  }
+}
+#outer-place {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 6px;
+}
+#outer-form {
+  display: flex;
+  flex: 1 1 80px;
+  align-items: center;
+  min-width: 0;
+}
+/* Where the visitor is, as a browser's bar shows it. Too long for the field,
+   the address is cut at its end, so the site at its start is always there. */
+#outer-address {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#outer-address::placeholder {
+  color: var(--fg-soft);
+  opacity: 0.8;
+}
+/* The field has no edge of its own; the bar's own section shows the focus.
+   Named under #outer so that it outranks the ring every other field gets. */
+#outer #outer-address:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+#outer-place:has(#outer-address:focus-visible) {
+  border-radius: 22px;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+/* Go is for a pointer or a thumb; Enter does the same. It shows while the address is being edited. */
+#outer #outer-go {
+  display: none;
+  width: 36px;
+  height: 36px;
+}
+#outer #outer-form:focus-within #outer-go {
+  display: flex;
+}
+#outer .outer-chip:not(.outer-icon-button) {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px 0 12px;
+  border-radius: 22px;
+  background: var(--chip);
+  font:
+    600 15px/1 Inter,
+    system-ui,
+    sans-serif;
+  white-space: nowrap;
+}
+#outer .outer-chip[aria-expanded='true'] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* The bar tucked away: one small button that brings it back. */
+#outer #outer-tuck {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px 0 12px;
+  border: 1px solid var(--glass-line);
+  border-radius: 22px;
+  background: var(--glass);
+  font:
+    600 15px/1 Inter,
+    system-ui,
+    sans-serif;
+}
+
+/* Panels: over the world, above the bar. A panel is as tall as what is in
+   it. Only on a window too short for that does it scroll, down and never
+   sideways: a long name or host wraps inside it. */
+.outer-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 92px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: calc(100% - 112px);
+  padding: 28px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* A word breaks only when it is longer than a whole line, as an address can be. */
+  overflow-wrap: break-word;
+  border-radius: 24px;
+  transform: translateX(-50%);
+}
+/* What does wrap, wraps between words: a heading, a row's words, a label or a button in balanced lines, and a
+   paragraph with no one word left alone on its last line. */
+#outer .outer-panel :is(h2, h3, label, button, a, .outer-row > span, #outer-services-heading) {
+  text-wrap: balance;
+}
+#outer .outer-panel p {
+  text-wrap: pretty;
+}
+/* Nothing in a panel or a message is wider than it. A place's name, a site,
+   a file's name and a link can each be long: whatever holds one may shrink
+   to the width it is given, and its words wrap. */
+.outer-panel * {
+  min-width: 0;
+  max-width: 100%;
+}
+.outer-message * {
+  min-width: 0;
+  max-width: 100%;
+}
+/* The one button that carries a place's name and its site: it may shrink to its card's width and wraps there,
+   where the page's own short words stay on one line. */
+#outer #outer-return-go {
+  flex: 0 1 auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 48px;
+  padding: 8px 24px;
+  white-space: normal;
+  text-align: left;
+}
+.outer-panel p {
+  color: var(--fg-soft);
+  font-size: 17px;
+}
+#outer-welcome,
+#outer-return,
+#outer-about {
+  width: min(460px, calc(100% - 24px));
+}
+#outer #outer-about .outer-quiet {
+  align-self: flex-start;
+}
+/* The cards a visitor lands under sit above the bar in the middle where the
+   window is tall enough to leave the middle of the world clear above them.
+   On a shorter window they would cover it, and the door ahead with it, so
+   they move to the lower left and take less room. */
+@media (max-height: 760px) and (min-width: 721px) and (pointer: fine) {
+  #outer-welcome,
+  #outer-return,
+  #outer-about {
+    left: 20px;
+    gap: 10px;
+    width: min(400px, calc(50% - 60px));
+    padding: 22px;
+    transform: none;
+  }
+  #outer #outer-welcome h2,
+  #outer #outer-return h2,
+  #outer #outer-about h2 {
+    font-size: 22px;
+  }
+  #outer #outer-welcome p,
+  #outer #outer-return p,
+  #outer #outer-about p {
+    font-size: 16px;
+  }
+}
+#outer-return-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+#outer #outer-return-actions .outer-quiet {
+  height: 48px;
+  border-radius: 24px;
+}
+#outer-welcome h2 {
+  font-size: 28px;
+}
+#outer-lobby {
+  gap: 20px;
+  width: min(1040px, calc(100% - 24px));
+}
+#outer-open {
+  align-items: flex-start;
+  width: min(540px, calc(100% - 24px));
+}
+#outer-open h2 {
+  font-size: 26px;
+}
+#outer-drop {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 18px;
+  border: 2px dashed var(--line);
+  border-radius: 16px;
+  color: var(--fg-soft);
+  text-align: center;
+}
+/* Over the whole window, above the world, while a file is dragged over the page: the world is a frame, which
+   would take the drop for itself. It goes when the drag leaves, at Esc, and on the drop. */
+#outer-drop-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: 3px dashed var(--focus);
+  background: rgb(20 20 24 / 0.55);
+  color: #f4f2ec;
+  font:
+    600 22px/1.2 Inter,
+    system-ui,
+    sans-serif;
+}
+/* The line in the dashed area reads as the panel's line; where the file goes, and what it may be, are smaller. */
+#outer-drop #outer-open-line {
+  color: var(--fg);
+}
+#outer #outer-open-stays,
+#outer #outer-open-kinds {
+  font-size: 15px;
+}
+
+/* The worlds on offer: a picture, a name, a site. */
+#outer-lobby-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#outer #outer-lobby-list button {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 232px;
+  padding: 0;
+  border-radius: 16px;
+  text-align: left;
+}
+#outer-lobby-list img,
+.outer-world-tile {
+  box-sizing: border-box;
+  width: 232px;
+  height: 132px;
+  border-radius: 16px;
+  object-fit: cover;
+}
+.outer-world-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  background: var(--chip);
+  color: var(--fg-soft);
+  font:
+    700 44px/1 Inter,
+    system-ui,
+    sans-serif;
+}
+#outer-lobby-list button:hover img,
+#outer-lobby-list button:hover .outer-world-tile {
+  outline: 3px solid var(--primary);
+}
+.outer-world-title {
+  font:
+    600 17px/1.2 Inter,
+    system-ui,
+    sans-serif;
+}
+.outer-world-host {
+  color: var(--fg-soft);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+/* The menu: opens from the right end of the bar. */
+#outer-menu-panel {
+  left: auto;
+  right: max(12px, calc(50% - 450px));
+  gap: 6px;
+  width: min(420px, calc(100% - 24px));
+  padding: 24px;
+  transform: none;
+}
+/* A row of the menu: its picture, in the bar's style, then its words. The style's choice keeps to the right. */
+#outer .outer-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 12px;
+  font-size: 17px;
+  text-align: left;
+}
+/* Where Get a link puts a place: a heading, then each service as its name
+   over its site. One service is a line; several are choices, and the one
+   chosen is marked as the look's is. */
+#outer-services {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+#outer #outer-services-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+}
+/* The Style row: the word keeps its own width and never breaks. The three choices fill the rest of its line,
+   or, where they do not fit beside it, a line of their own, in equal thirds (tests/unit/outerWrap.test.ts). */
+#outer #outer-look {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+#outer #outer-look > span {
+  flex: none;
+  white-space: nowrap;
+}
+#outer #outer-look-choice {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-left: 0;
+}
+#outer .outer-service {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  text-align: left;
+}
+#outer button.outer-service:hover {
+  background: var(--chip);
+}
+#outer button.outer-service[aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.outer-service-name {
+  font:
+    600 16px/1.25 Inter,
+    system-ui,
+    sans-serif;
+}
+.outer-service-site {
+  font-size: 14px;
+  opacity: 0.85;
+}
+/* The services, however many a visitor has added, take no more of the menu
+   than three or so of them: past that the list scrolls inside itself, so
+   the menu still fits above the bar on a laptop's window. */
+#outer-service-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 168px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+/* A service and, for one the visitor added, the way to take it away again. */
+.outer-service-line {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+.outer-service-line .outer-service {
+  flex: 1 1 auto;
+}
+#outer .outer-service-line .outer-linklike {
+  flex: 0 0 auto;
+  min-height: 44px;
+  font-size: 14px;
+}
+/* The field for adding a service by its site, and its button. */
+#outer-service-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 4px 4px 4px 14px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--field);
+}
+#outer-service-address {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+}
+#outer #outer-service-form .outer-quiet {
+  height: 36px;
+  padding: 0 14px;
+}
+#outer #outer-service-note {
+  font-size: 14px;
+}
+/* Asked once in the card, before a place goes to a service the visitor added. */
+#outer-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#outer-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#outer-look-choice {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 20px;
+  background: var(--chip);
+}
+#outer #outer-look-choice button {
+  padding: 8px 6px;
+  text-align: center;
+  border-radius: 17px;
+  font:
+    600 14px/1 Inter,
+    system-ui,
+    sans-serif;
+  white-space: nowrap;
+}
+#outer #outer-look-choice button[aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+/* Inside the visitor's own file: top right, clear of the bar. */
+#outer-card {
+  left: auto;
+  right: 20px;
+  top: 20px;
+  bottom: auto;
+  width: min(380px, calc(100% - 24px));
+  max-height: calc(100% - 112px);
+  padding: 24px;
+  transform: none;
+}
+#outer #outer-only-line,
+#outer #outer-card-note {
+  font-size: 15px;
+}
+/* The service's terms, small under Get a link; its links are told apart by an underline, not by colour alone. */
+#outer #outer-terms-line {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+#outer #outer-terms-line a {
+  color: inherit;
+  text-decoration: underline;
+}
+/* The tick's own line sits close under it, in from the box. */
+#outer #outer-only-line {
+  margin: -6px 0 2px 28px;
+}
+/* The name the world goes under: a word over a field. */
+#outer-name-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font:
+    600 15px/1.2 Inter,
+    system-ui,
+    sans-serif;
+}
+#outer-name {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--field);
+  font:
+    400 16px/1 'Source Sans 3',
+    system-ui,
+    sans-serif;
+}
+#outer #outer-card a {
+  align-self: flex-start;
+  color: var(--link);
+  font-size: 16px;
+}
+/* The bar's way back to the card: the one filled button on the bar. */
+#outer #outer-card-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  height: 40px;
+  margin: 0 4px;
+  padding: 0 16px 0 12px;
+  border-radius: 20px;
+  font-size: 15px;
+}
+/* The bar's own panels open over anything else of the page's. */
+#outer-lobby,
+#outer-open,
+#outer-menu-panel {
+  z-index: 3;
+}
+#outer-card-share,
+#outer-card-link {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+#outer-link-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 16px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--field);
+}
+#outer-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+#outer-only-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+#outer-only {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+#outer .outer-linklike {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0;
+  color: var(--link);
+  font-size: 16px;
+  text-align: left;
+  text-decoration: underline;
+}
+#outer-card-own {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#outer-own-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 22px;
+  color: var(--fg-soft);
+}
+#outer-own-steps li > * + * {
+  margin-top: 4px;
+}
+#outer #outer-own-steps .outer-quiet {
+  height: 40px;
+}
+#outer-own-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 16px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--field);
+}
+#outer-own-address {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+#outer #outer-own-form .outer-quiet {
+  height: 40px;
+}
+/* The card is kept short enough to fit a laptop's window (617 px tall)
+   without scrolling while its own-site steps are closed: tighter rows, the
+   name's word beside its field, and its close in the corner, where it takes
+   no row of its own. */
+#outer #outer-card {
+  gap: 10px;
+  padding: 20px;
+}
+#outer #outer-card h2 {
+  padding-right: 40px;
+  font-size: 22px;
+}
+#outer #outer-card p {
+  font-size: 15px;
+}
+#outer #outer-card-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+#outer #outer-card-share,
+#outer #outer-card-link {
+  gap: 8px;
+  padding-top: 10px;
+}
+#outer #outer-name-label {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+/* The word keeps its width and its one line; the field beside it is what gives way. */
+#outer #outer-name-label > span {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+#outer #outer-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+}
+#outer #outer-only-label {
+  min-height: 32px;
+}
+#outer #outer-card #outer-only-line {
+  margin: -4px 0 0 28px;
+  font-size: 14px;
+}
+/* Under the name: who will see it. Close under its field, as the tick's line is under the tick. */
+#outer #outer-card #outer-name-line {
+  margin-top: -4px;
+  font-size: 14px;
+}
+#outer #outer-card .outer-primary {
+  height: 44px;
+}
+#outer #outer-card .outer-linklike {
+  min-height: 32px;
+  font-size: 15px;
+}
+/* Where a panel still has to scroll, its bar is a thin one in the glass's own line colour. */
+.outer-panel {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+/* Forward, Reload and Full screen as rows of the menu are for a phone, whose bar has no room for them. */
+#outer .outer-phone-only {
+  display: none;
+}
+/* From your computer and Worlds as rows of the menu are for a window too narrow to hold them in the bar. */
+#outer .outer-narrow-only {
+  display: none;
+}
+/* While the button back to the card is in the bar, the two worded buttons keep only their pictures, so the
+   address keeps a width worth reading: their names are still their labels. */
+#outer[data-chip] .outer-chip:not(.outer-icon-button) {
+  justify-content: center;
+  width: 44px;
+  padding: 0;
+}
+#outer[data-chip] .outer-chip:not(.outer-icon-button) > span {
+  display: none;
+}
+/* The same where the bar is not wide enough for the address to have about 420 px beside the two worded
+   buttons: the bar is narrower than its 1040 px below a 1064 px window, and the line is drawn a little
+   above that, since the words' widths are the font's to decide. */
+@media (max-width: 1099px) {
+  #outer .outer-chip:not(.outer-icon-button) {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+  #outer .outer-chip:not(.outer-icon-button) > span {
+    display: none;
+  }
+}
+
+/* What the page says, and what it asks: one kind of message, top centre. */
+.outer-message {
+  position: absolute;
+  left: 50%;
+  top: 20px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  width: min(480px, calc(100% - 24px));
+  margin: 0;
+  padding: 16px 20px;
+  border-radius: 24px;
+  font-size: 16px;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
+  transform: translateX(-50%);
+}
+#outer-ask {
+  z-index: 5;
+}
+#outer-notice-text,
+#outer-ask-where {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+/* The site a world wants to take the visitor to is what they decide on: in bold, once. The rest of its
+   address follows it, quieter. */
+#outer-ask-where strong {
+  font-weight: 700;
+}
+#outer-ask-path {
+  color: var(--fg-soft);
+}
+/* Every message can be put away: its close is in its top corner, and its words keep clear of it. */
+#outer-notice {
+  padding-right: 56px;
+}
+#outer #outer-notice-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+#outer .outer-message .outer-quiet {
+  height: 44px;
+}
+#outer-notice-link {
+  color: var(--link);
+  font-weight: 600;
+}
+#outer .outer-message .outer-primary {
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 22px;
+  font-size: 15px;
+}
+
+/* A narrow window, or a finger on a window of any width (a phone on its
+   side is wider than this and is still a phone): the bar at the top, clear
+   of the thumbs and their sticks, in one row, the worded buttons down to
+   their pictures and the address taking the room between them, and panels
+   the width of the window under it. Everything keeps inside the screen's
+   safe edges, which a notch or a rounded corner cuts into. Whether the
+   page says "computer" or "phone" is not this: that follows the pointer
+   the visitor holds (outerPage.ts), not the window's width. */
+@media (max-width: 720px), (pointer: coarse) {
+  #outer-bar {
+    top: max(12px, env(safe-area-inset-top));
+    bottom: auto;
+    width: min(900px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  }
+  /* Here the world's Enter VR button is under the bar, not beside it: the bar keeps its whole width. */
+  #outer[data-vr] #outer-bar {
+    width: min(900px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  }
+  #outer .outer-chip:not(.outer-icon-button) {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+    background: transparent;
+  }
+  /* The bar is at the top here, so in full screen it goes off the top, and the strip that asks it back is there. */
+  #outer[data-bar-away] #outer-bar {
+    transform: translate(-50%, calc(-100% - 32px));
+  }
+  #outer-edge {
+    top: 0;
+    bottom: auto;
+  }
+  #outer .outer-chip:not(.outer-icon-button) > span {
+    display: none;
+  }
+  #outer .outer-chip[aria-expanded='true'] {
+    background: var(--primary);
+  }
+  /* The bar holds Back, Lobby, the address, the card's button, From your phone, Worlds and Menu, which is all
+     a phone's width has room for: Forward, Reload and Full screen are rows of the menu here. */
+  #outer #outer-forward,
+  #outer #outer-reload,
+  #outer #outer-fullscreen {
+    display: none;
+  }
+  #outer .outer-phone-only {
+    display: flex;
+  }
+  #outer #outer-tuck {
+    top: max(12px, env(safe-area-inset-top));
+    bottom: auto;
+    left: max(12px, env(safe-area-inset-left));
+  }
+  .outer-panel,
+  #outer-menu-panel,
+  #outer-card {
+    top: calc(82px + env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+    bottom: auto;
+    left: max(12px, env(safe-area-inset-left));
+    width: auto;
+    max-height: calc(100% - 106px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 22px;
+    transform: none;
+  }
+  /* A message sits under the bar, where the panels do: the bottom of a phone is where the sticks are. */
+  .outer-message {
+    top: calc(82px + env(safe-area-inset-top));
+    width: min(480px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  }
+  #outer-lobby-list {
+    gap: 16px;
+  }
+  #outer #outer-lobby-list button,
+  #outer-lobby-list img,
+  .outer-world-tile {
+    width: 100%;
+  }
+  #outer-lobby-list li {
+    flex: 1 1 140px;
+  }
+  #outer-look {
+    flex-wrap: wrap;
+  }
+}
+
+/* The bar stays one pill in one row at every width; as the window narrows it gives way a button at a time.
+   First the button back to the card keeps its colour and only its picture (its words stay its name). */
+@media (max-width: 559px) {
+  #outer #outer-card-chip {
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border-radius: 22px;
+  }
+  #outer #outer-card-chip > span {
+    display: none;
+  }
+}
+/* Then, where the address would have less than about 120 px, From your computer and Worlds become rows of the
+   Menu, leaving Back, Lobby, the address, the card's button and Menu. With the card's button in the bar that
+   is below 460 px; without it, below 412 px. */
+@media (max-width: 459px) {
+  #outer[data-chip] #outer-file,
+  #outer[data-chip] #outer-worlds {
+    display: none;
+  }
+  #outer[data-chip] .outer-narrow-only {
+    display: flex;
+  }
+}
+@media (max-width: 411px) {
+  #outer #outer-file,
+  #outer #outer-worlds {
+    display: none;
+  }
+  #outer .outer-narrow-only {
+    display: flex;
+  }
+}

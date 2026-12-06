@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 2.5 capability degradation fixture.
+     - A walkable primitive floor + one valid cube prove "renders everything else".
+     - Degrade-tier siblings (terrain ×2, character, voxel) each register a
+       capability gap (kind: degraded) and are skipped — NOT built. The water
+       entity is no longer a gap: it maps onto the water profile and builds.
+     - One genuinely-unknown xsi:type ("hologram") registers kind: unknown AND is
+       an unknown-entity-type parse warning (Story 2.2).
+     - A UI-tier entity ("text") is NOT reported (Story 2.6 territory) — stays a
+       silent skip, proving the degrade set is exactly the 9 AC-listed types.
+     Degrade entities are environment-level siblings (never nested) so counts are
+     unambiguous. Fields are omitted (A.7 leniency tolerates bare degrade tags). -->
+<veml>
+  <metadata>
+    <title>Capability Degradation Fixture</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#0a0e18ff</color>
+    </background>
+
+    <!-- Buildable: a walkable floor + a cube (proves the world renders). -->
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#26304aff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="marker">
+      <color>#ffaa00ff</color>
+    </entity>
+
+    <!-- Degrade tier (the 9): each parses, registers a gap, is skipped. -->
+    <entity xsi:type="terrain" tag="t-terrain"></entity>
+    <entity xsi:type="terrain" tag="t-terrain-2"></entity>
+    <entity xsi:type="water" tag="t-water"></entity>
+    <entity xsi:type="character" tag="t-char"></entity>
+    <entity xsi:type="voxel" tag="t-voxel"></entity>
+
+    <!-- Genuinely-unknown xsi:type: kind 'unknown' + a parse warning (2.2). -->
+    <entity xsi:type="hologram" tag="t-unknown"></entity>
+
+    <!-- UI tier (Story 2.6) — NOT reported as degraded, stays a silent skip. -->
+    <entity xsi:type="text" tag="t-text"></entity>
+  </environment>
+</veml>

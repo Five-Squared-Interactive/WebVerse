@@ -1,0 +1,18 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1">
+  <metadata>
+    <title>API Sky Texture World (Story 9.1)</title>
+    <script>api-sky.js</script>
+  </metadata>
+  <environment>
+    <!-- Starts as a solid color; the script swaps to a panorama sky at runtime. -->
+    <background><color>#101820ff</color></background>
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="30" y="1" z="30"></scale>
+      </transform>
+      <color>#26304aff</color>
+    </entity>
+  </environment>
+</veml>

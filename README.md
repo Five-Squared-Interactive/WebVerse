@@ -1,83 +1,49 @@
 # WebVerse
 
-Top-level WebVerse Desktop application.
+A web page that opens VEML worlds. A world is a document at a URL; WebVerse
+loads it in the browser, with no install and no account, and follows its
+links to other worlds.
 
-## Description
+This repository is the browser client. The earlier desktop application built
+on Unity is in this repository's history.
 
-This is the top-level WebVerse desktop application. It consists of an Electron front-end application, a lightweight WebGL runtime, Desktop runtime, and SteamVR runtime. It also includes a daemon application for facilitating communication between the front-end application and runtimes.
+## Run it
 
-* For the WebVerse Runtime (Unity3D project), see [WebVerse Runtime](https://github.com/Five-Squared-Interactive/WebVerse-Runtime)
-* For the WebVerse World Engine (Unity3D project), see [WebVerse World Engine](https://github.com/Five-Squared-Interactive/WebVerse-WorldEngine)
-* For WebVerse Samples, see [WebVerse Samples](https://github.com/Five-Squared-Interactive/WebVerse-Samples)
-* For the Virtual Environment Markup Language, see [VEML](https://github.com/Five-Squared-Interactive/VEML/wiki/Document-Structure)
-* For the WebVerse JavaScript World APIs, see [World APIs](https://five-squared-interactive.github.io/World-APIs/)
-* For Virtual reality Operating System (VOS) Synchronization Service (VSS), see [VSS](https://github.com/Five-Squared-Interactive/VOS-Synchronization)
+It is built and tested with Node 22.
 
-## Architecture
+```
+npm install
+npm run dev        # the page, served by Vite
+npm run build      # type-check, then build into dist/
+npm run preview    # serve the built page
+```
 
-![WebVerse-Desktop-Application-Architecture](https://github.com/Five-Squared-Interactive/WebVerse/assets/16926525/b49cfd80-14e6-4987-83e0-67bd50041484)
+Open a world by adding `#world-url=<the world's address, URL-encoded>` to the
+page's address. Sample worlds are in `public/worlds/`.
 
-## Supported Platforms
+## Test it
 
-* Windows 10/11 with/without SteamVR
-* MacOS
+```
+npm test           # shader-import check, unit tests, requirement tests
+npm run test:e2e   # Playwright, in a real browser
+```
 
-## Getting Started
+## What is where
 
-### WebVerse Dependencies
+- `src/`: the client. `src/scene` and `src/engine` draw the world, `src/veml`
+  reads the document, `src/sandbox` runs a world's script, `src/net` shares a
+  world between visitors, `src/xr` is WebXR.
+- `docs/BUILDING-WORLDS.md`: how to make a world.
+- `docs/WORLD-API.md` and `docs/world-api.d.ts`: what a world's script can
+  call.
+- `docs/HANDOFF.md`: how the page hands a world a visitor made to a service
+  that will hold it.
+- `docs/AGENT-WORLD-BUILDING.md`: the same, for an assistant building a world.
+- `tooling/`: build steps and checks.
 
-* Windows 10 or Windows 11 (for Windows builds)
-* MacOS 11+ (for MacOS builds)
-* SteamVR (for VR support)
+It depends on `@fivesqd/veml-parse`, `@fivesqd/worldsync` and
+`@fivesqd/ingest`, and its tests on `@fivesqd/conformance`.
 
-### Installing WebVerse
+## Licence
 
-1. Download and extract the latest installer zip package from [Releases](https://github.com/Five-Squared-Interactive/WebVerse/releases)
-2. Run the "WebVerse Setup [version].exe" program and follow the on-screen instructions
-
-### Running WebVerse
-
-Once WebVerse has been installed, simply run the "WebVerse.exe" program. WebVerse will automatically start the daemon program if it is not already running. WebVerse may take up to 1 minute to start for the first time.
-
-## Developing
-
-### Development Prerequisites
-
-* NodeJS 6.0+
-
-### Setup
-
-1. Clone the repository and navigate to that directory:
-   ```
-   git clone https://github.com/Five-Squared-Interactive/WebVerse.git
-   cd WebVerse
-   ```
-
-### Running and Building
-
-1. Download the Runtimes: From the top-level source code directory, navigate to the `Runtimes/` directory, install the NPM dependencies, and run the download script:
-   ```
-   cd Runtimes
-   npm install
-   npm run start
-   ```
-
-2. Run WebVerse: From the top-level source code directory, install the NPM dependencies, and run the application:
-   ```
-   npm install
-   npm start
-   ```
-
-5. Build the WebVerse application package: From the top-level source code directory, install the NPM dependencies, and run the build script:
-   ```
-   npm install
-   npm run dist
-   ```
-
-## License
-
-Distributed under the MIT License. See `LICENSE` for more information.
-
-## Contact
-
-Email - webverse@fivesquaredinteractive.com
+MIT. See `LICENSE`.

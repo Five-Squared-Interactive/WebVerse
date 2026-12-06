@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata>
+    <title>Include annex</title>
+    <script src="include-annex.js"/>
+    <input-binding input="move" action="annex.move"/>
+  </metadata>
+  <environment>
+    <entry-point id="default"><position x="99" y="0" z="99"/></entry-point>
+    <primitive tag="annex-cube" shape="cube" color="#8a2be2ff">
+      <transform><position x="0" y="1" z="0"/></transform>
+    </primitive>
+  </environment>
+</veml>

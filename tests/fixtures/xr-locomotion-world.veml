@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 5.4 IWER VR e2e — locomotion world: snap turn + joystick-motion ON,
+     a large flat floor so the rig can walk/turn. A wall slab at +X to prove
+     joystick motion goes THROUGH the same grounding/collision as desktop. -->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1">
+  <metadata>
+    <title>XR Locomotion World</title>
+    <controlflags>
+      <turn-locomotion>snap</turn-locomotion>
+      <joystick-motion>true</joystick-motion>
+    </controlflags>
+  </metadata>
+  <environment>
+    <background><color>#20304aff</color></background>
+    <entity xsi:type="cubemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="-0.1" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="80" y="0.2" z="80"></scale>
+      </transform>
+      <color>#3a5f3aff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="wall">
+      <transform xsi:type="scaletransform">
+        <position x="6" y="1.5" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="0.5" y="3" z="20"></scale>
+      </transform>
+      <color>#8a5a3aff</color>
+    </entity>
+  </environment>
+</veml>

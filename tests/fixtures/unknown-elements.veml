@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <metadata>
+    <title>Unknown Extensions</title>
+    <weather-service address="https://example.com/weather"></weather-service>
+  </metadata>
+  <environment>
+    <background>
+      <color>#87ceebff</color>
+    </background>
+    <entity xsi:type="spheremesh" tag="orb" glow-radius="4">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <color>red</color>
+    </entity>
+    <entity xsi:type="hologram" tag="future-thing">
+      <transform xsi:type="scaletransform">
+        <position x="5" y="0" z="5"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+    </entity>
+  </environment>
+</veml>

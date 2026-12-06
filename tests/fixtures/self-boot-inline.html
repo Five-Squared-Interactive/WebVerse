@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Story 7.2 self-boot fixture (INLINE form). A MINIMAL zero-ceremony world:
+     NO canvas, NO splash markup — just <veml-world> + the one boot <script>.
+     The boot injects the canvas + the Story 4.1 splash, serializes THIS
+     document to a string, inert-parses its own veml-* markup (Story 7.1), and
+     renders the walkable world. The inline <script> below is the double-execute
+     probe: after the serialize+inert-reparse it must have run EXACTLY ONCE
+     (the security property — DOMParser never executes script content). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Self-Boot Inline World</title>
+    <script>
+      window.__selfBootScriptRuns = (window.__selfBootScriptRuns || 0) + 1;
+    </script>
+  </head>
+  <body>
+    <veml-world title="Self-Boot Inline World">
+      <veml-background color="#20242eff"></veml-background>
+      <veml-spawn position="0 0 0" rotation="0 0 0 1"></veml-spawn>
+      <veml-cubemesh tag="floor" position="0 -0.5 0" size="40 1 40" color="#333a44ff"></veml-cubemesh>
+      <veml-cubemesh tag="marker" position="0 1 -4" scale="1 1 1" color="#c05a3cff"></veml-cubemesh>
+    </veml-world>
+    <script type="module" src="/webverse-boot.js"></script>
+  </body>
+</html>

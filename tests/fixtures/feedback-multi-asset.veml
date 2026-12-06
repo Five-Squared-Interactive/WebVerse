@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 4.1 feedback-surface fixture. Namespace-less root (wire-dominant,
+     A.3). TWO DISTINCT glb asset URLs (box.glb + golden-materials.glb) ride
+     the Story 2.3 progress events, so the loading overlay renders multiple
+     per-asset rows. (The image UI entity is extra world content — Texture
+     loads outside fetchAssetBytes and emits no progress events.) A standable
+     planemesh floor; a titled world so the overlay shows the real title
+     after document-parsed. -->
+<veml>
+  <metadata>
+    <title>Feedback Multi Asset</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#20242eff</color>
+    </background>
+
+    <!-- Standable floor. -->
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#3a3f4bff</color>
+    </entity>
+
+    <!-- Asset 1: the 2.3 box glb. -->
+    <entity xsi:type="mesh" tag="crate">
+      <transform xsi:type="scaletransform">
+        <position x="-3" y="1" z="4"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <mesh-name>crate</mesh-name>
+      <mesh-resource>assets/box.glb</mesh-resource>
+    </entity>
+
+    <!-- Asset 2: the 3.4 golden-materials glb (distinct URL). -->
+    <entity xsi:type="mesh" tag="golden">
+      <transform xsi:type="scaletransform">
+        <position x="3" y="1" z="4"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <mesh-name>golden</mesh-name>
+      <mesh-resource>assets/golden-materials.glb</mesh-resource>
+    </entity>
+
+    <!-- Asset 3: an image UI plane (ui-label.png; third distinct URL). -->
+    <entity xsi:type="canvas" tag="sign">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1.75" z="6"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="3" y="2" z="1"></scale>
+      </transform>
+      <entity xsi:type="image" tag="label">
+        <transform xsi:type="canvastransform">
+          <position-percent x="0.5" y="0.5"></position-percent>
+          <size-percent x="0.6" y="0.6"></size-percent>
+        </transform>
+        <image-file>assets/ui-label.png</image-file>
+      </entity>
+    </entity>
+  </environment>
+</veml>

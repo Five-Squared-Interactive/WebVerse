@@ -1,8 +1,5 @@
-dist/*
-node_modules/*
-package-lock.json
 
-Runtimes/Desktop/*
-Runtimes/Desktop-Mac/*
-Runtimes/node_modules/*
-Runtimes/package-lock.json
+# Local demo worlds — large converted binaries, never committed (#68 corpus).
+public/worlds/living-room*/
+# The deployment's own settings (its sign-in): each deployment writes its own, from the example beside it.
+public/webverse.config.json

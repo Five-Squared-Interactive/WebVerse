@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shadows and colour temperature.
+     - A primitive floor and a crate (both cast and receive).
+     - A warm (2700 K) directional sun with cast-shadows: the one cascaded
+       generator of the world.
+     - A second shadow-casting directional light, declined with a diagnostic.
+     - A spot light with cast-shadows: its own generator.
+     - A point light with cast-shadows: declined (no point-light shadows). -->
+<veml>
+  <metadata>
+    <title>Shadow Light Fixture</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#0a0e18ff</color>
+    </background>
+
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#26304aff</color>
+    </entity>
+
+    <entity xsi:type="cubemesh" tag="crate">
+      <transform xsi:type="scaletransform">
+        <position x="1.5" y="0.5" z="-4"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <color>#a06030ff</color>
+    </entity>
+
+    <entity xsi:type="light" tag="sun">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="10" z="0"></position>
+        <rotation x="0.3" y="0" z="0" w="0.954"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <light-type>directional</light-type>
+      <intensity>0.9</intensity>
+      <temperature>2700</temperature>
+      <cast-shadows>true</cast-shadows>
+    </entity>
+
+    <entity xsi:type="light" tag="moon">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="10" z="0"></position>
+        <rotation x="-0.3" y="0" z="0" w="0.954"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <light-type>directional</light-type>
+      <intensity>0.2</intensity>
+      <cast-shadows>true</cast-shadows>
+    </entity>
+
+    <entity xsi:type="light" tag="lamp">
+      <transform xsi:type="scaletransform">
+        <position x="-3" y="5" z="-4"></position>
+        <rotation x="0.5" y="0" z="0" w="0.866"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <light-type>spot</light-type>
+      <color>#ffe0b0ff</color>
+      <intensity>2</intensity>
+      <range>20</range>
+      <spot-angle>50</spot-angle>
+      <cast-shadows>true</cast-shadows>
+    </entity>
+
+    <entity xsi:type="light" tag="bulb">
+      <transform xsi:type="scaletransform">
+        <position x="4" y="2" z="2"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <light-type>point</light-type>
+      <color>#4060ffff</color>
+      <intensity>1</intensity>
+      <range>10</range>
+      <cast-shadows>true</cast-shadows>
+    </entity>
+  </environment>
+</veml>

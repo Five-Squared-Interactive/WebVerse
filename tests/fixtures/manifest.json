@@ -1,0 +1,6 @@
+{
+  "hero": "http://127.0.0.1:4173/fixtures/assets/box.glb",
+  "annex": "http://127.0.0.1:4173/fixtures/include-annex.veml",
+  "chained": "manifest:hero",
+  "relative": "assets/box.glb"
+}

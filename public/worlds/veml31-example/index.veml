@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <metadata>
+    <title>VEML 3.1 Example</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#87ceebff</color>
+    </background>
+    <!-- Player start point (new in VEML 3.1); it sits after background and
+         effects and before any entities. Runtimes apply the yaw (heading)
+         component of the rotation quaternion to the viewer; this one is a
+         90-degree yaw. -->
+    <spawn>
+      <position x="0" y="0" z="-5"></position>
+      <rotation x="0" y="0.7071068" z="0" w="0.7071068"></rotation>
+    </spawn>
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="20" y="1" z="20"></scale>
+      </transform>
+      <color>#3a5f3aff</color>
+    </entity>
+    <!-- An entity carrying a link is a portal (new in VEML 3.1): runtimes
+         render a navigation affordance with the label and navigate to href
+         on activation. Relative hrefs resolve against this document's URL.
+         Ordering: link belongs to the BASE entity element set, so it goes
+         after transform (and any child entities / synchronizer /
+         placement-socket) but BEFORE the entity type's own elements, such
+         as color below. -->
+    <entity xsi:type="cubemesh" tag="portal-to-gullfoss">
+      <transform xsi:type="scaletransform">
+        <position x="4" y="1" z="6"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.5" y="2" z="0.25"></scale>
+      </transform>
+      <link href="../Gullfoss/index.veml">Gullfoss</link>
+      <color>#8a2be2ff</color>
+    </entity>
+    <!-- A plain entity without a link, showing link is optional. -->
+    <entity xsi:type="spheremesh" tag="decoration">
+      <transform xsi:type="scaletransform">
+        <position x="-3" y="0.5" z="4"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <color>orange</color>
+    </entity>
+  </environment>
+</veml>

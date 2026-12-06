@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 3.4 GOLDEN WORLD (AC1). Namespace-less root (wire-dominant, A.3). A
+     solid-color background (NOT panorama/sky, so no extra chunk beyond gltfChunk)
+     and NO `light` entity — so the Story 3.3 default lighting profile (hemispheric
+     + directional key + neutral IBL) lights the glb's PBR materials. The golden
+     glb (tests/fixtures/assets/golden-materials.glb) exercises base color,
+     metal/rough, normal, emissive, alpha OPAQUE/MASK/BLEND, and a double-sided
+     material — one named material per case. A floor gives the player something to
+     stand on for the reviewed live capture. -->
+<veml>
+  <metadata>
+    <title>Golden Materials World</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#586878ff</color>
+    </background>
+
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#303642ff</color>
+    </entity>
+
+    <!-- THE golden glb: a row of boxes, each with a named PBR material case.
+         Lifted to y=1.5 so the row sits at eye height in the capture. -->
+    <entity xsi:type="mesh" tag="golden">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1.5" z="-4"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <mesh-name>golden</mesh-name>
+      <mesh-resource>assets/golden-materials.glb</mesh-resource>
+    </entity>
+  </environment>
+</veml>

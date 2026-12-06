@@ -1,0 +1,28 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1">
+  <metadata>
+    <title>Input Events World</title>
+    <script>input-events.js</script>
+    <inputevent input="key" event="OnKeyPress(?)" />
+    <inputevent input="endkey" event="OnKeyUp(?)" />
+    <inputevent input="left" event="OnClick(?)" />
+  </metadata>
+  <environment>
+    <background><color>#20304aff</color></background>
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#3a5f3aff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="target" id="target-cube" on-load-event="OnCubeLoad">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1.75" z="3"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="4" y="4" z="4"></scale>
+      </transform>
+      <color>#cc3333ff</color>
+    </entity>
+  </environment>
+</veml>

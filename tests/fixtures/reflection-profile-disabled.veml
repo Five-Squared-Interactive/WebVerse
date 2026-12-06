@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #85 (e2e, test 5) — the CONTROL fixture: byte-identical to
+     reflection-profile.veml except for the missing `<profile>lighting</profile>`
+     declaration. Without it the shell's core (pre-#69) behavior applies: the
+     glb's KHR_lights_punctual light is stripped, so `assetLightCount` stays 0
+     and the room-reflection-probe gate (`assetLightCount > 0`) in
+     applyEnvironment.ts never fires — the mirror keeps the neutral IBL, never
+     the room. This is the "probe disabled" half of the enumerated e2e test 5
+     comparison, using the SAME already-tested profile-gating mechanism (#69)
+     rather than a new ad hoc toggle. -->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata>
+    <title>Reflection Profile Room (profile disabled — control)</title>
+  </metadata>
+  <environment>
+    <background color="#101012ff"/>
+    <entry-point id="default">
+      <position x="0" y="0" z="-3"/>
+    </entry-point>
+
+    <asset tag="mirror-room" src="assets/reflection-mirror.glb">
+      <transform><position x="0" y="0" z="0"/></transform>
+    </asset>
+  </environment>
+</veml>

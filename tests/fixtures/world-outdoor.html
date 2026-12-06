@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- Story 7.3 ergonomics validation — WORLD 3 (the third corner: procedural sky
+     + portal pair). An outdoor scene using the new <veml-sky> procedural-sky
+     background (the sky friction fold) + a wide ground slab + a spawn + a PORTAL
+     back to the showcase (world-outdoor <-> world-showcase is a portal-linked
+     pair, stressing the portal-to-self-boot-world corner). The visual procedural
+     sky render is Story 3.2-deferred, so this loads with a neutral sky and is
+     walkable. Self-boots via the one boot <script>. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Outdoor World</title>
+  </head>
+  <body>
+    <veml-world title="Outdoor World">
+      <veml-sky day-sky-color="#448bc5ff" sun-diameter="2" clouds-enabled="true" cloudiness="0.4"></veml-sky>
+      <veml-spawn position="0 0 2" rotation="0 0 0 1"></veml-spawn>
+
+      <!-- Wide ground slab (top at y=0). -->
+      <veml-plane tag="ground" position="0 0 0" size="80 80 1" rotation="-0.707 0 0 0.707" color="#3a5a3aff"></veml-plane>
+      <veml-cube tag="terra" position="0 -0.5 0" size="80 1 80" color="#2e4a2eff"></veml-cube>
+
+      <!-- A couple of landmarks. -->
+      <veml-cylinder tag="pillar" position="-4 1.5 -6" size="1 3 1" color="#8a7a5aff"></veml-cylinder>
+      <veml-torus tag="ring" position="4 1.5 -6" scale="1 1 1" color="#a05a8aff"></veml-torus>
+
+      <!-- Portal back to the showcase. -->
+      <veml-cube tag="portal" position="0 1 -3" scale="1 1 1" color="#5a78d2ff" link="world-showcase.html" link-label="Back to the showcase"></veml-cube>
+    </veml-world>
+    <script type="module" src="/webverse-boot.js"></script>
+  </body>
+</html>

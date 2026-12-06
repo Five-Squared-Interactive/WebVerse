@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- Story 7.3 ergonomics validation — WORLD 1 (HAND-AUTHORED breadth showcase).
+     Written directly against the dialect to exercise its breadth: primitives
+     (friendly aliases AND canonical names side by side), a glb mesh, a light, a
+     background color, a spawn, world-space UI text, and a PORTAL to the outdoor
+     world (world-showcase <-> world-outdoor is a portal-linked pair). A cubemesh
+     floor slab spans the origin column (top at y=0) so the player is grounded
+     and can walk. Self-boots via the one boot <script> (no app shell). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Showcase World</title>
+  </head>
+  <body>
+    <veml-world title="Showcase World">
+      <veml-background color="#20242eff"></veml-background>
+      <veml-spawn position="0 0 2" rotation="0 0 0 1"></veml-spawn>
+
+      <!-- Walkable floor slab (friendly alias). -->
+      <veml-cube tag="floor" position="0 -0.5 0" size="40 1 40" color="#333a44ff"></veml-cube>
+
+      <!-- Primitives: a friendly alias and a canonical name. -->
+      <veml-sphere tag="ball" position="-2 1 -4" scale="1 1 1" color="#c05a3cff"></veml-sphere>
+      <veml-conemesh tag="spike" position="2 1 -4" scale="1 1 1" color="#4c9a5aff"></veml-conemesh>
+
+      <!-- A glb mesh (resolves to /fixtures/assets/box.glb, staged). -->
+      <veml-model tag="crate" src="assets/box.glb" position="0 0.5 -6" scale="1 1 1"></veml-model>
+
+      <!-- A directional light. -->
+      <veml-light tag="sun" light-type="directional" color="white" intensity="1.2" rotation="0.3 0.1 0 0.95"></veml-light>
+
+      <!-- World-space UI text. -->
+      <veml-text tag="sign" text="Showcase" font-size="48" color="white" position="0 3 -5"></veml-text>
+
+      <!-- Portal to the outdoor world (in-place navigation). -->
+      <veml-cube tag="portal" position="4 1 -2" scale="1 1 1" color="#5a78d2ff" link="world-outdoor.html" link-label="To the outdoors"></veml-cube>
+    </veml-world>
+    <script type="module" src="/webverse-boot.js"></script>
+  </body>
+</html>

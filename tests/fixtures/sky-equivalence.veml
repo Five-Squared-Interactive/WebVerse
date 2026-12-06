@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 7.3 veml-sky equivalence twin (XML side). The SAME world is authored
+     in sky-equivalence.html using <veml-sky>; the two parse to DEEP-EQUAL
+     VemlDocuments because <veml-sky> reads the SAME exported SKY_ATTRS catalog
+     as attributes (conformance G.11). A few attrs are set (day-sky-color,
+     sun-diameter, clouds-enabled); the rest take their XSD defaults on BOTH
+     sides. The visual procedural-sky render is Story 3.2-deferred. -->
+<veml>
+  <metadata>
+    <title>Sky Equivalence</title>
+  </metadata>
+  <environment>
+    <background>
+      <lite-procedural-sky day-sky-color="#112233ff" sun-diameter="3" clouds-enabled="false"></lite-procedural-sky>
+    </background>
+    <spawn>
+      <position x="0" y="0" z="0"></position>
+      <rotation x="0" y="0" z="0" w="1"></rotation>
+    </spawn>
+
+    <entity xsi:type="cubemesh" tag="floor">
+      <transform xsi:type="sizetransform">
+        <position x="0" y="-0.5" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <size x="40" y="1" z="40"></size>
+      </transform>
+      <color>#333a44ff</color>
+    </entity>
+  </environment>
+</veml>

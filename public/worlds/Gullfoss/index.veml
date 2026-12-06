@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <metadata>
+    <title>Gullfoss (primitive stand-in)</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#a8c8e0ff</color>
+    </background>
+    <spawn>
+      <position x="0" y="0" z="-8"></position>
+      <rotation x="0" y="0" z="0" w="1"></rotation>
+    </spawn>
+    <locomotion gravity="2.5" jump-height="2.5"></locomotion>
+    <entity xsi:type="planemesh" tag="ground">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#5a6b5aff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="falls-upper">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="2" z="8"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="10" y="4" z="2"></scale>
+      </transform>
+      <color>#7a8a99ff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="falls-water">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1" z="6.8"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="8" y="2.2" z="0.3"></scale>
+      </transform>
+      <color>#bfe4f2ff</color>
+    </entity>
+    <entity xsi:type="cylindermesh" tag="plunge-pool">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0.05" z="4"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="9" y="0.1" z="5"></scale>
+      </transform>
+      <color>#8fc7ddff</color>
+    </entity>
+    <entity xsi:type="cubemesh" tag="portal-home">
+      <transform xsi:type="scaletransform">
+        <position x="-5" y="1" z="-4"></position>
+        <rotation x="0" y="0.3827" z="0" w="0.9239"></rotation>
+        <scale x="1.5" y="2" z="0.25"></scale>
+      </transform>
+      <link href="../veml31-example/index.veml">Back to the example</link>
+      <color>#8a2be2ff</color>
+    </entity>
+  </environment>
+</veml>

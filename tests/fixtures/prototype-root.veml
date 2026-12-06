@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata>
+    <title>Prototype root</title>
+    <prototype name="lamp">
+      <param name="glow" default="#fff4e0"/>
+      <template>
+        <entity tag="lamp">
+          <primitive tag="bulb" shape="sphere" color="{glow}"/>
+        </entity>
+      </template>
+    </prototype>
+    <prototype name="chair" href="prototype-chair.vemlp"/>
+  </metadata>
+  <environment>
+    <entry-point id="default"><position x="0" y="0" z="4"/><rotation x="0" y="0" z="0" w="1"/></entry-point>
+    <primitive tag="floor" shape="plane" color="#3a5f3aff">
+      <transform><position x="0" y="0" z="0"/><scale x="40" y="1" z="40"/></transform>
+    </primitive>
+    <container tag="lamp-east"><transform><position x="4" y="1" z="0"/></transform><instance prototype="lamp" glow="#ff4040"/></container>
+    <container tag="lamp-west"><transform><position x="-4" y="1" z="0"/></transform><instance prototype="lamp"/></container>
+    <container tag="chair-a"><transform><position x="2" y="0" z="-3"/></transform><instance prototype="chair"/></container>
+    <container tag="chair-b"><transform><position x="-2" y="0" z="-3"/></transform><instance prototype="chair" wood="#5a3a1b"/></container>
+  </environment>
+</veml>

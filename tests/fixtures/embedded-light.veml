@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 3.4 embedded-light rejection fixture (AC2 / FR6). Namespace-less root
+     (A.3). A solid-color background and NO `light` entity — so the ONLY scene
+     lights are the Story 3.3 default profile's two injected lights
+     (defaultLightingHemispheric + defaultLightingKey). The glb
+     (tests/fixtures/assets/embedded-light.glb) carries a KHR_lights_punctual
+     point light; it MUST be stripped on import so the world's environment is the
+     only light source. The e2e asserts the scene gains NO light from the glb. -->
+<veml>
+  <metadata>
+    <title>Embedded Light World</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#404850ff</color>
+    </background>
+
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#2a3038ff</color>
+    </entity>
+
+    <entity xsi:type="mesh" tag="lit-glb">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1" z="-3"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <mesh-name>lit-glb</mesh-name>
+      <mesh-resource>assets/embedded-light.glb</mesh-resource>
+    </entity>
+  </environment>
+</veml>

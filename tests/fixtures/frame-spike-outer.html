@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- The page around a world frame, for the frame spike. It is served from one
+     site and the spec adds an iframe that loads the client from another, so
+     the client is measured as an embedded, sandboxed, cross-site document.
+     Deliberately empty: the spec builds the frame so each sandbox variant
+     uses the same page. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Frame spike: outer page</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #20242e;
+      }
+    </style>
+  </head>
+  <body data-frame-spike-outer="true"></body>
+</html>

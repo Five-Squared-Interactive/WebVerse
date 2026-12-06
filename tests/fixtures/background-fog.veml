@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 3.3 e2e fixture — a SOLID-COLOR world with exponential lite-fog and
+     NO declared lights (so it exercises fog ON + the default lighting profile
+     applied). Namespace-less (wire-dominant, A.3). StandardMaterial primitives
+     only (no glb) so it stays chunk-free. -->
+<veml>
+  <metadata>
+    <title>Fog and Default Lighting World</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#3040a0ff</color>
+    </background>
+
+    <effects>
+      <lite-fog fog-enabled="true" color="#9098a8ff" density="0.03"></lite-fog>
+    </effects>
+
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#2a3042ff</color>
+    </entity>
+
+    <entity xsi:type="cubemesh" tag="box">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1" z="2"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <color>#c04040ff</color>
+    </entity>
+  </environment>
+</veml>

@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- Story 7.3 friendly-alias equivalence twin (HTML dialect side). The SAME
+     world as alias-equivalence.veml — parseVemlHtml(this) deep-equals
+     parseVeml(alias-equivalence.veml). The friendly aliases veml-cube /
+     veml-sphere / veml-cone resolve to their canonical xsi:type
+     (cubemesh/spheremesh/conemesh) before dispatch (conformance G.10). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Alias Equivalence</title>
+  </head>
+  <body>
+    <veml-world title="Alias Equivalence">
+      <veml-background color="#20242eff"></veml-background>
+      <veml-spawn position="0 0 0" rotation="0 0 0 1"></veml-spawn>
+
+      <veml-cube tag="floor" position="0 -0.5 0" size="40 1 40" color="#333a44ff"></veml-cube>
+      <veml-sphere tag="ball" position="0 1 -3" scale="1 1 1" color="red"></veml-sphere>
+      <veml-cone tag="spike" position="2 1 -3" scale="1 1 1" color="green"></veml-cone>
+    </veml-world>
+  </body>
+</html>

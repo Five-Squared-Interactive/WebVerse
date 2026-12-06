@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- Story 7.3 veml-sky equivalence twin (HTML dialect side). The SAME world as
+     sky-equivalence.veml — parseVemlHtml(this) deep-equals
+     parseVeml(sky-equivalence.veml). <veml-sky> is a structure element (a
+     direct child of <veml-world>) that maps to the lite-procedural-sky
+     background, reading the same SKY_ATTRS catalog as attributes (G.11). Attrs
+     not set take their XSD defaults on both sides. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sky Equivalence</title>
+  </head>
+  <body>
+    <veml-world title="Sky Equivalence">
+      <veml-sky day-sky-color="#112233ff" sun-diameter="3" clouds-enabled="false"></veml-sky>
+      <veml-spawn position="0 0 0" rotation="0 0 0 1"></veml-spawn>
+
+      <veml-cube tag="floor" position="0 -0.5 0" size="40 1 40" color="#333a44ff"></veml-cube>
+    </veml-world>
+  </body>
+</html>

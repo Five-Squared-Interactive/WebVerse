@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 2.3 entity-construction fixture. Namespace-less root (the
+     wire-dominant shape — conformance A.3). Exercises: nested containers
+     (2 deep), all 11 primitive types distributed through the nesting, a glb
+     FLOOR via mesh-resource with a sizetransform (size-from-bounds on a real
+     glb), and ONE mesh entity with a broken mesh-resource for AC3. -->
+<veml>
+  <metadata>
+    <title>Entity Scene Fixture</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#20242eff</color>
+    </background>
+
+    <!-- glb FLOOR: the 1x1x1 box.glb flattened to a 40x0.2x40 slab spanning
+         the origin column, so the first-person controller can stand on it
+         (AC4). sizetransform computes per-axis scale from the glb's bounds. -->
+    <entity xsi:type="mesh" tag="floor">
+      <transform xsi:type="sizetransform">
+        <position x="0" y="-0.1" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <size x="40" y="0.2" z="40"></size>
+      </transform>
+      <mesh-name>floor</mesh-name>
+      <mesh-resource>assets/box.glb</mesh-resource>
+    </entity>
+
+    <!-- AC3: a mesh entity whose glb 404s. The world must still load; this
+         entity registers errored with the asset URL. -->
+    <entity xsi:type="mesh" tag="broken">
+      <transform xsi:type="scaletransform">
+        <position x="8" y="1" z="8"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <mesh-name>broken</mesh-name>
+      <mesh-resource>assets/missing.glb</mesh-resource>
+    </entity>
+
+    <!-- Nested containers with primitives. -->
+    <entity xsi:type="container" tag="group-a">
+      <transform xsi:type="scaletransform">
+        <position x="-3" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <entity xsi:type="cubemesh" tag="p-cube">
+        <transform xsi:type="scaletransform">
+          <position x="0" y="1" z="0"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale x="1" y="1" z="1"></scale>
+        </transform>
+        <color>#c05a3cff</color>
+      </entity>
+      <entity xsi:type="spheremesh" tag="p-sphere">
+        <transform xsi:type="scaletransform">
+          <position x="0" y="1" z="2"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale x="1" y="1" z="1"></scale>
+        </transform>
+        <color>blue</color>
+      </entity>
+      <entity xsi:type="container" tag="group-a-inner">
+        <transform xsi:type="scaletransform">
+          <position x="0" y="0" z="4"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale x="1" y="1" z="1"></scale>
+        </transform>
+        <entity xsi:type="capsulemesh" tag="p-capsule">
+          <transform xsi:type="scaletransform">
+            <position x="0" y="1" z="0"></position>
+            <rotation x="0" y="0" z="0" w="1"></rotation>
+            <scale x="1" y="1" z="1"></scale>
+          </transform>
+          <color>#3ca05aff</color>
+        </entity>
+        <entity xsi:type="cylindermesh" tag="p-cylinder">
+          <transform xsi:type="scaletransform">
+            <position x="2" y="1" z="0"></position>
+            <rotation x="0" y="0" z="0" w="1"></rotation>
+            <scale x="1" y="1" z="1"></scale>
+          </transform>
+          <color>#d2c85aff</color>
+        </entity>
+      </entity>
+    </entity>
+
+    <entity xsi:type="container" tag="group-b">
+      <transform xsi:type="scaletransform">
+        <position x="3" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <entity xsi:type="planemesh" tag="p-plane">
+        <transform xsi:type="scaletransform">
+          <position x="0" y="2" z="0"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale x="2" y="1" z="2"></scale>
+        </transform>
+        <color>#5a78d2ff</color>
+      </entity>
+      <entity xsi:type="torusmesh" tag="p-torus">
+        <transform xsi:type="scaletransform">
+          <position x="0" y="1" z="2"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale x="1" y="1" z="1"></scale>
+        </transform>
+        <color>#a05ac0ff</color>
+      </entity>
+      <entity xsi:type="conemesh" tag="p-cone">
+        <transform xsi:type="scaletransform">
+          <position x="2" y="1" z="0"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale x="1" y="1" z="1"></scale>
+        </transform>
+        <color>#e0a05aff</color>
+      </entity>
+      <entity xsi:type="tetrahedronmesh" tag="p-tetra">
+        <transform xsi:type="scaletransform">
+          <position x="2" y="1" z="2"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale x="1" y="1" z="1"></scale>
+        </transform>
+        <color>#5ac0a0ff</color>
+      </entity>
+      <entity xsi:type="rectangularpyramidmesh" tag="p-pyramid">
+        <transform xsi:type="scaletransform">
+          <position x="4" y="1" z="0"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale x="1" y="1" z="1"></scale>
+        </transform>
+        <color>#c0a05aff</color>
+      </entity>
+      <entity xsi:type="prismmesh" tag="p-prism">
+        <transform xsi:type="scaletransform">
+          <position x="4" y="1" z="2"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale x="1" y="1" z="1"></scale>
+        </transform>
+        <color>#5a5ac0ff</color>
+      </entity>
+      <entity xsi:type="archmesh" tag="p-arch">
+        <transform xsi:type="scaletransform">
+          <position x="4" y="1" z="4"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale x="1" y="1" z="1"></scale>
+        </transform>
+        <color>#a0a0a0ff</color>
+      </entity>
+    </entity>
+  </environment>
+</veml>

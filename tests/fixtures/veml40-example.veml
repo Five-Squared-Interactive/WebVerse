@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<veml version="4.0" xmlns="http://www.fivesqd.com/schemas/veml/4.0">
+  <metadata>
+    <title>VEML 3.1 Example</title>
+  </metadata>
+  <environment>
+    <background color="#87ceebff"/>
+    <entry-point id="default">
+      <position x="0" y="0" z="-5"/>
+      <rotation w="0.7071068" x="0" y="0.7071068" z="0"/>
+    </entry-point>
+    <primitive tag="floor" shape="plane" color="#3a5f3aff">
+      <transform>
+        <position x="0" y="0" z="0"/>
+        <rotation w="1" x="0" y="0" z="0"/>
+        <scale x="20" y="1" z="20"/>
+      </transform>
+    </primitive>
+    <primitive tag="portal-to-gullfoss" shape="cube" color="#8a2be2ff">
+      <transform>
+        <position x="4" y="1" z="6"/>
+        <rotation w="1" x="0" y="0" z="0"/>
+        <scale x="1.5" y="2" z="0.25"/>
+      </transform>
+      <link href="../Gullfoss/index.veml" label="Gullfoss"/>
+    </primitive>
+    <primitive tag="decoration" shape="sphere" color="orange">
+      <transform>
+        <position x="-3" y="0.5" z="4"/>
+        <rotation w="1" x="0" y="0" z="0"/>
+        <scale x="1" y="1" z="1"/>
+      </transform>
+    </primitive>
+  </environment>
+</veml>

@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- A world written from the dialect's reference document alone, with no
+     sight of the code, to check that the reference is enough to author from.
+     ONE correction to the agent's output: its portal href pointed at a
+     non-existent path (../garden/index.html) — repointed to world-showcase.html
+     (a real neighbor) so the checked-in world renders + walks + has a live
+     portal. Otherwise the agent's "Lantern Plaza" design is verbatim, proving
+     the dialect vocabulary is complete enough to author a real world from the
+     doc alone (the agent used friendly aliases naturally throughout). -->
+<html>
+  <head><title>Lantern Plaza</title></head>
+  <body>
+    <veml-world title="Lantern Plaza">
+
+      <!-- Environment -->
+      <veml-background color="#141826ff"></veml-background>
+      <veml-spawn position="0 0 8" rotation="0 0 0 1"></veml-spawn>
+
+      <!-- Ground: 40x40 slab with its top at y=0, spanning the origin -->
+      <veml-cube tag="floor" position="0 -0.5 0" size="40 1 40" color="#2b3140ff"></veml-cube>
+
+      <!-- A darker inlaid plaza square sitting just above the floor -->
+      <veml-cube tag="plaza-inlay" position="0 0.02 0" size="16 0.04 16" color="#3a4256ff"></veml-cube>
+
+      <!-- Central fountain: stacked cylinders + a floating sphere -->
+      <veml-container tag="fountain" position="0 0 0">
+        <veml-cylinder tag="fountain-base" position="0 0.3 0" size="4 0.6 4" color="#6b7280ff"></veml-cylinder>
+        <veml-cylinder tag="fountain-bowl" position="0 0.9 0" size="2.4 0.4 2.4" color="#8a93a6ff"></veml-cylinder>
+        <veml-sphere tag="fountain-orb" position="0 1.9 0" size="0.9 0.9 0.9" color="#5ec8ffff"></veml-sphere>
+        <veml-light tag="fountain-glow" light-type="point" position="0 2.1 0" color="#5ec8ff" intensity="3" range="12" cast-shadows="false"></veml-light>
+      </veml-container>
+
+      <!-- Four corner lanterns (capsule post + emissive-ish sphere + point light) -->
+      <veml-container tag="lantern-ne" position="6 0 -6">
+        <veml-capsule tag="post" position="0 1 0" size="0.3 2 0.3" color="#3b3b3bff"></veml-capsule>
+        <veml-sphere tag="bulb" position="0 2.2 0" size="0.5 0.5 0.5" color="#ffd27fff"></veml-sphere>
+        <veml-light tag="lamp" light-type="point" position="0 2.2 0" color="#ffd27f" intensity="2" range="8"></veml-light>
+      </veml-container>
+      <veml-container tag="lantern-nw" position="-6 0 -6">
+        <veml-capsule tag="post" position="0 1 0" size="0.3 2 0.3" color="#3b3b3bff"></veml-capsule>
+        <veml-sphere tag="bulb" position="0 2.2 0" size="0.5 0.5 0.5" color="#ffd27fff"></veml-sphere>
+        <veml-light tag="lamp" light-type="point" position="0 2.2 0" color="#ffd27f" intensity="2" range="8"></veml-light>
+      </veml-container>
+      <veml-container tag="lantern-se" position="6 0 6">
+        <veml-capsule tag="post" position="0 1 0" size="0.3 2 0.3" color="#3b3b3bff"></veml-capsule>
+        <veml-sphere tag="bulb" position="0 2.2 0" size="0.5 0.5 0.5" color="#ffd27fff"></veml-sphere>
+        <veml-light tag="lamp" light-type="point" position="0 2.2 0" color="#ffd27f" intensity="2" range="8"></veml-light>
+      </veml-container>
+      <veml-container tag="lantern-sw" position="-6 0 6">
+        <veml-capsule tag="post" position="0 1 0" size="0.3 2 0.3" color="#3b3b3bff"></veml-capsule>
+        <veml-sphere tag="bulb" position="0 2.2 0" size="0.5 0.5 0.5" color="#ffd27fff"></veml-sphere>
+        <veml-light tag="lamp" light-type="point" position="0 2.2 0" color="#ffd27f" intensity="2" range="8"></veml-light>
+      </veml-container>
+
+      <!-- Moonlight fill from above -->
+      <veml-light tag="moon" light-type="directional" rotation="0 0 0 1" position="0 20 0" color="#aab4d0" intensity="0.6" cast-shadows="true"></veml-light>
+
+      <!-- Decorative scatter of primitives near the edges -->
+      <veml-torus tag="ring-a" position="-10 0.6 -3" size="1.5 1.5 1.5" color="#c86bffff"></veml-torus>
+      <veml-cone tag="cone-a" position="10 0.75 -2" size="1.2 1.5 1.2" color="#ff7b6bff"></veml-cone>
+      <veml-prism tag="prism-a" position="9 0.6 4" size="1.2 1.2 1.2" color="#6bffa0ff"></veml-prism>
+      <veml-tetrahedron tag="tet-a" position="-9 0.6 5" size="1.2 1.2 1.2" color="#ffe86bff"></veml-tetrahedron>
+      <veml-arch tag="arch-gate" position="0 0 -12" size="6 4 1.5" color="#7d8598ff"></veml-arch>
+
+      <!-- Floating title text over the fountain -->
+      <veml-text tag="title" position="0 4 0" rotation="0 0 0 1"
+                 text="Lantern Plaza" font-size="1.2" color="#ffffffff"
+                 bold="true" text-align-horizontal="center"></veml-text>
+      <veml-text tag="subtitle" position="0 3.2 0" rotation="0 0 0 1"
+                 text="Walk to the arch to travel onward" font-size="0.5"
+                 color="#c8d0e0ff" text-align-horizontal="center"></veml-text>
+
+      <!-- Portal: a doorway cube under the arch linking to another world -->
+      <veml-cube tag="portal-door" position="0 1.5 -12" size="2 3 0.3"
+                 color="#5ec8ffff" link="world-showcase.html"
+                 link-label="To the Showcase"></veml-cube>
+
+    </veml-world>
+    <script type="module" src="/webverse-boot.js"></script>
+  </body>
+</html>

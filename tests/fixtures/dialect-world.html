@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- Story 7.1 HTML-dialect fixture: a minimal WALKABLE veml-* world. Parsed by
+     DOMParser('text/html') into the SAME VemlDocument as a .veml. A cubemesh
+     floor slab spanning the origin column (top at y=0) + a colored marker cube;
+     an environment/spawn at the origin and a background color. registryCount 2
+     (floor + marker) — the same shape as primitives-only.veml. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dialect World</title>
+  </head>
+  <body>
+    <veml-world title="Dialect World">
+      <veml-background color="#20242eff"></veml-background>
+      <veml-spawn position="0 0 0" rotation="0 0 0 1"></veml-spawn>
+      <veml-cubemesh tag="floor" position="0 -0.5 0" size="40 1 40" color="#333a44ff"></veml-cubemesh>
+      <veml-cubemesh tag="marker" position="0 1 -4" scale="1 1 1" color="#c05a3cff"></veml-cubemesh>
+    </veml-world>
+  </body>
+</html>

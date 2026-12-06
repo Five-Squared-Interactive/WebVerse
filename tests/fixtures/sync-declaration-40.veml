@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  #257 story 4a — a world that declares where its session lives.
+
+  Three declarations, one group. In document order:
+
+    1. `some-future-thing`  a transport no shell implements yet
+    2. `worldsync` at file:  a local-resource address, unusable per §1.4,
+                             and naming a DIFFERENT session on purpose
+    3. `worldsync` at wss:   the one a shell that speaks worldsync uses
+
+  So this fixture exercises the three things §7 is emphatic about at once:
+  document-order fallback, a declaration made unusable by its address
+  rather than its type, and a session disagreement resolved in favour of
+  the first declaration - fallback changes transport, never the room.
+-->
+<veml version="4.0" xmlns="http://www.fivesqd.com/schemas/veml/4.0">
+  <metadata>
+    <title>Room With A Session</title>
+    <synchronization-service type="some-future-thing" address="wss://sync.example/future" id="main" session="lobby"/>
+    <synchronization-service type="worldsync" address="file:///C:/sync/local" id="main" session="somewhere-else"/>
+    <synchronization-service type="worldsync" address="wss://sync.example/room" id="main" session="lobby"/>
+  </metadata>
+  <environment>
+    <background color="#87ceebff"/>
+    <entry-point id="default">
+      <position x="0" y="1" z="-5"/>
+      <rotation w="1" x="0" y="0" z="0"/>
+    </entry-point>
+    <primitive tag="floor" shape="plane" color="#3a5f3aff">
+      <transform>
+        <position x="0" y="0" z="0"/>
+        <rotation w="1" x="0" y="0" z="0"/>
+        <scale x="20" y="1" z="20"/>
+      </transform>
+    </primitive>
+  </environment>
+</veml>

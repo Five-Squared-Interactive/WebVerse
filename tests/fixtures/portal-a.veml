@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 4.4 declarative-portals fixture — WORLD A. Primitives-only (no glb →
+     no async, fast e2e). A flat floor + a portal cubemesh slab placed DEAD
+     AHEAD of the spawn (+Z; default camera yaw 0 faces +Z) so the crosshair
+     centre ray AND a cursor at screen-centre both hit it:
+       - portal-b: a RELATIVE link to the sibling world B (proves href resolves
+         against A's doc URL, AC(d)); labeled "To World B". The e2e also tests
+         AC3 (unreachable → error card, stay put) by routing this same portal's
+         target to a network failure.
+     The XSD base-entity ordering trap: <link> comes BEFORE <color>. -->
+<veml>
+  <metadata>
+    <title>Portal A</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#20242eff</color>
+    </background>
+
+    <!-- Deterministic spawn: at origin, facing +Z (identity rotation → yaw 0). -->
+    <spawn>
+      <position x="0" y="0" z="0"></position>
+      <rotation x="0" y="0" z="0" w="1"></rotation>
+    </spawn>
+
+    <!-- Flat floor slab spanning the origin column (a cubemesh flattened to
+         40x0.2x40 via scaletransform), top at y=0 so the player settles on it. -->
+    <entity xsi:type="cubemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="-0.1" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="0.2" z="40"></scale>
+      </transform>
+      <color>#3a3f4bff</color>
+    </entity>
+
+    <!-- PORTAL to World B (relative sibling href → resolves against A's URL). -->
+    <entity xsi:type="cubemesh" tag="portal-b">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1.5" z="6"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.5" y="2.5" z="0.3"></scale>
+      </transform>
+      <link href="portal-b.veml">To World B</link>
+      <color>#4a7ad0ff</color>
+    </entity>
+  </environment>
+</veml>

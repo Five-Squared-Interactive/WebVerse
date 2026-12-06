@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 7.3 friendly-alias equivalence twin (XML side). The SAME world is
+     authored in alias-equivalence.html using the friendly aliases veml-cube /
+     veml-sphere / veml-cone; the two parse to DEEP-EQUAL VemlDocuments because
+     an alias resolves to its canonical xsi:type (cubemesh/spheremesh/conemesh)
+     before dispatch (conformance G.10). Namespace-less root (declaredVersion
+     'none'). -->
+<veml>
+  <metadata>
+    <title>Alias Equivalence</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#20242eff</color>
+    </background>
+    <spawn>
+      <position x="0" y="0" z="0"></position>
+      <rotation x="0" y="0" z="0" w="1"></rotation>
+    </spawn>
+
+    <entity xsi:type="cubemesh" tag="floor">
+      <transform xsi:type="sizetransform">
+        <position x="0" y="-0.5" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <size x="40" y="1" z="40"></size>
+      </transform>
+      <color>#333a44ff</color>
+    </entity>
+
+    <entity xsi:type="spheremesh" tag="ball">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1" z="-3"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <color>red</color>
+    </entity>
+
+    <entity xsi:type="conemesh" tag="spike">
+      <transform xsi:type="scaletransform">
+        <position x="2" y="1" z="-3"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <color>green</color>
+    </entity>
+  </environment>
+</veml>

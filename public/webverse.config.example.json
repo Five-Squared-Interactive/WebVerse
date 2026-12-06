@@ -1,0 +1,15 @@
+{
+  "signIn": {
+    "issuer": "https://identity.example/auth/v1",
+    "clientId": "this-shells-client-id-at-the-issuer",
+    "passIssuers": [
+      { "issuer": "https://passes.example", "tokenEndpoint": "https://passes.example/token" }
+    ]
+  },
+  "publish": {
+    "endpoint": "https://worlds.example"
+  },
+  "rooms": {
+    "address": "wss://meet.example/"
+  }
+}

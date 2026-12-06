@@ -1,0 +1,249 @@
+/* Copyright (c) 2019-2026 Five Squared Interactive */
+/* SPDX-License-Identifier: MIT */
+
+/* The client as a page inside the outer page: a world frame, or the frame
+   kept for a visitor's file. Written into those two pages by the build and
+   into no other, so the client's own page looks as it always has.
+
+   The outer page floats its bar and panels over this page, and has one
+   menu. Two things of the client's own would argue with that:
+
+   - Its first-run help. The outer page's first card says how to look and
+     move, and the help would sit under the outer page's panels at the top.
+     It is not shown here at all.
+   - Its menu button, which looks like a second menu. What it opens is
+     still needed (the visitor's name, look speed, quality), so it stays,
+     as a small glass button with a settings mark in place of the three
+     bars, in the top left corner where the outer page puts nothing. On a
+     narrow window the outer bar is at the top, and the button sits under
+     it.
+
+   The glass matches the outer page's. This page cannot be told which look
+   the visitor picked out there, so it follows the device. */
+#webverse-controls-hint {
+  display: none !important;
+}
+/* The client's own controls and the cards it lays over the world are
+   controls, as the outer page's are: dragging across them or double-clicking
+   one selects nothing. Its fields stay selectable, and what people in the
+   world say to each other is left alone, to be copied. */
+[data-webverse-menu-button],
+[data-webverse-menu],
+[data-webverse-portal-card],
+[data-webverse-portal-label],
+[data-webverse-import],
+#webverse-feedback {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-webverse-menu] input,
+[data-webverse-menu] select,
+[data-webverse-menu] textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* The client's own running commentary ("entered ..."). The outer page's
+   bar says where the visitor is. What people in the world say is not this
+   and is still shown. */
+[data-webverse-messages-line='shell'] {
+  display: none !important;
+}
+/* The client's own card for a place that did not open. The outer page says
+   that once, in its own words, with the ways on: a second card here, with
+   a button of its own, would be two messages for one thing. The client's
+   word on how a load is going is still shown. */
+#webverse-feedback[data-webverse-feedback-state='error'] {
+  display: none !important;
+}
+[data-webverse-menu-button] {
+  top: 20px !important;
+  left: 20px !important;
+  width: 44px !important;
+  height: 44px !important;
+  border: 1px solid rgb(255 255 255 / 0.18) !important;
+  background: rgb(24 24 30 / 0.72)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f4f2ec' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1'/%3E%3Ccircle cx='15' cy='7' r='2'/%3E%3Ccircle cx='9' cy='12' r='2'/%3E%3Ccircle cx='17' cy='17' r='2'/%3E%3C/svg%3E")
+    center / 22px 22px no-repeat !important;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.5);
+  /* The three bars are text; the settings mark above stands in for them. */
+  font-size: 0 !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+[data-webverse-menu-button]:focus-visible {
+  outline: 2px solid #c7d2fe;
+  outline-offset: 2px;
+}
+/* Wrapped by the page with the bar (the client marks itself when it is embedded and that page's word is in its
+   address): the bar's Menu has a Settings row for these settings, and one menu button is enough. */
+[data-webverse-wrapped] [data-webverse-menu-button] {
+  display: none !important;
+}
+/* The client's own Enter VR button, which only this page can press (a VR session starts from a press in the
+   page that draws the world). Here it is a glass headset button like the bar's own, at the bar's right end:
+   the bar leaves it room while this page says VR can be offered. Its words stay its name. */
+[data-webverse-xr-button] {
+  top: auto !important;
+  right: 12px !important;
+  bottom: 26px !important;
+  width: 44px !important;
+  height: 44px !important;
+  padding: 0 !important;
+  border: 1px solid rgb(255 255 255 / 0.18) !important;
+  border-radius: 22px !important;
+  background: rgb(24 24 30 / 0.72)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f4f2ec' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M3 8h18v8h-6l-2-3h-2l-2 3H3z'/%3E%3C/svg%3E")
+    center / 24px 24px no-repeat !important;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.5);
+  font-size: 0 !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+/* Back from a load for VR, the one press it waits for: it stands out, with its line beside it. */
+[data-webverse-xr-button][data-webverse-xr-armed] {
+  outline: 3px solid #c7d2fe !important;
+  outline-offset: 3px;
+}
+#webverse-xr-note {
+  top: auto !important;
+  right: 64px !important;
+  bottom: 32px !important;
+  border-radius: 16px !important;
+  background: rgb(24 24 30 / 0.72) !important;
+}
+/* While the visitor walks the outer page puts its bar away; this page's own button steps aside the same way. */
+[data-webverse-walking] [data-webverse-xr-button],
+[data-webverse-walking] #webverse-xr-note {
+  display: none !important;
+}
+/* In full screen the outer page puts its bar away, and cannot tell this page so; this page sees the full screen
+   for itself, and its button is not left as the one thing on the screen. */
+@media (display-mode: fullscreen) {
+  [data-webverse-xr-button],
+  #webverse-xr-note {
+    display: none !important;
+  }
+}
+/* The settings panel opens from the top, and stops short of the bottom,
+   where the outer page floats its bar over this one: on a page of its own
+   it is centred and may be as tall as the window. */
+[data-webverse-menu] {
+  top: 20px !important;
+  transform: translateX(-50%) !important;
+  max-height: calc(100dvh - 132px) !important;
+  overflow-x: hidden;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: 24px !important;
+  background: rgb(24 24 30 / 0.72) !important;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.5) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+/* Anything of the client's that has to scroll (the settings on a small
+   window, a long run of messages, an owner's lists) does so with a thin
+   bar in the panels' own light line, never the browser's grey one. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.35) transparent;
+}
+/* The card for a file being converted sits bottom left on the client's
+   own page. Here that corner is under the outer page's bar, so it sits
+   above it, and a long account of what went wrong scrolls inside the card. */
+[data-webverse-import] {
+  bottom: 92px !important;
+  max-height: calc(100dvh - 124px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* With a mouse on a window wide enough, the settings are set two to a row,
+   a name beside each control. One to a row, as the client has them, they
+   are taller than a laptop's window and scrolled. The lines that are not a
+   setting (the heading, a note, a tick, the buttons) keep the full width,
+   and the settings fill in around them in their own order. */
+@media (min-width: 721px) and (pointer: fine) {
+  [data-webverse-menu]:not([hidden]) {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+    grid-auto-flow: dense;
+    align-items: center;
+    gap: 8px 12px;
+    width: min(680px, 92vw) !important;
+  }
+  [data-webverse-menu] > * {
+    margin: 0 !important;
+  }
+  [data-webverse-menu] > h2,
+  [data-webverse-menu] > p,
+  [data-webverse-menu] > button,
+  [data-webverse-menu] > label:has(input) {
+    grid-column: 1 / -1;
+  }
+}
+@media (prefers-color-scheme: light) {
+  [data-webverse-menu-button] {
+    border-color: rgb(255 255 255 / 0.75) !important;
+    background-color: rgb(255 255 255 / 0.72) !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f1d1a' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1'/%3E%3Ccircle cx='15' cy='7' r='2'/%3E%3Ccircle cx='9' cy='12' r='2'/%3E%3Ccircle cx='17' cy='17' r='2'/%3E%3C/svg%3E") !important;
+    box-shadow: 0 8px 32px rgb(0 0 0 / 0.28);
+  }
+  [data-webverse-menu-button]:focus-visible {
+    outline-color: #4338ca;
+  }
+}
+/* The outer bar is one row at the top here (this page is as wide as the window, so it reads the same widths):
+   the menu button and the Enter VR button sit under it, the settings open under it and may run to the
+   bottom, and the card for a file sits in its own corner again. */
+@media (max-width: 720px), (pointer: coarse) {
+  [data-webverse-menu-button] {
+    top: 82px !important;
+    left: 12px !important;
+  }
+  [data-webverse-menu] {
+    top: 82px !important;
+    max-height: calc(100dvh - 94px) !important;
+  }
+  [data-webverse-import] {
+    bottom: 12px !important;
+    max-height: calc(100dvh - 136px);
+  }
+  [data-webverse-xr-button] {
+    top: 82px !important;
+    bottom: auto !important;
+  }
+  #webverse-xr-note {
+    top: 134px !important;
+    bottom: auto !important;
+  }
+}
+/* While the page shows the sticks (touch input marks the root), nothing of the client's own sits over them or
+   their round buttons, at any width: the Enter VR button and its line, the card for a file, a passing notice and
+   a world's question for the visitor all sit under the outer bar, and end above the highest touch button (300 px
+   up from the bottom), scrolling inside if they are long. */
+[data-webverse-touch] [data-webverse-xr-button] {
+  top: 82px !important;
+  bottom: auto !important;
+}
+[data-webverse-touch] #webverse-xr-note {
+  top: 134px !important;
+  bottom: auto !important;
+}
+[data-webverse-touch] [data-webverse-import] {
+  top: 82px !important;
+  bottom: auto !important;
+  max-height: calc(100dvh - 400px) !important;
+  overflow-y: auto;
+}
+/* Under the menu and Enter VR buttons, which share its row's ends. */
+[data-webverse-touch] [data-webverse-feedback-toast] {
+  top: 140px !important;
+  bottom: auto !important;
+  max-height: calc(100dvh - 460px) !important;
+  overflow-y: auto;
+}
+[data-webverse-touch] [data-webverse-consent] {
+  top: 82px !important;
+  bottom: auto !important;
+  max-height: calc(100dvh - 400px) !important;
+  overflow-y: auto;
+}

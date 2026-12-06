@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 4.4 declarative-portals fixture — WORLD B (the destination of A's
+     portal-b link). A floor + a single portal back to A (the return hop; also
+     lets a future Story 4.5 churn reuse the A<->B pair). Same primitives-only,
+     dead-ahead-of-spawn shape as portal-a.veml. -->
+<veml>
+  <metadata>
+    <title>Portal B</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#242e20ff</color>
+    </background>
+
+    <spawn>
+      <position x="0" y="0" z="0"></position>
+      <rotation x="0" y="0" z="0" w="1"></rotation>
+    </spawn>
+
+    <entity xsi:type="cubemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="-0.1" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="0.2" z="40"></scale>
+      </transform>
+      <color>#3a4b3fff</color>
+    </entity>
+
+    <!-- PORTAL back to World A (relative sibling href). -->
+    <entity xsi:type="cubemesh" tag="portal-a">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1.5" z="6"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1.5" y="2.5" z="0.3"></scale>
+      </transform>
+      <link href="portal-a.veml">Back to A</link>
+      <color>#4ad07aff</color>
+    </entity>
+  </environment>
+</veml>

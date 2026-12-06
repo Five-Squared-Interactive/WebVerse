@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- Story 7.1 fixture: an ordinary HTML page with NO veml-* element. Detection
+     must treat it as "not a world document" (the FR1 gap) — a clear not-veml
+     report → the Story 4.1 error card; the app stays usable. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Just a Web Page</title>
+  </head>
+  <body>
+    <h1>Hello, world (the ordinary kind)</h1>
+    <p>This is a normal HTML page. It contains no veml-* elements, so it is not a world document.</p>
+    <script>
+      console.log('an inert page');
+    </script>
+  </body>
+</html>

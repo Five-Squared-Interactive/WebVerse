@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- The page around a world frame. It runs no world itself: every world
+         runs in a frame at one address on another host, the frame address,
+         which serves the client and nothing else. A host page names its
+         frame address here; this one is for a local server, where
+         frame.localhost reaches the same machine. -->
+    <meta name="webverse-frames-domain" content="frame.localhost" />
+    <!-- The world a visitor lands in when a link names none. Any world's
+         address; written against this page's own, it is the one in this
+         folder. Leave the line out and the page opens on its list. -->
+    <meta name="webverse-lobby" content="worlds/lobby/index.veml" />
+    <!-- This page is the one a visitor trusts to say where they are, so its
+         policy is the narrowest that lets it work: its own script,
+         stylesheet, fonts and workers and nobody else's, no code made from
+         text, no compiled code, frames only at the frame address, and
+         nothing asked of anyone but itself. It converts no model and signs
+         nobody in; the first is a frame's work and the second a service's. A
+         host page names its own frame address in frame-src. Pictures in the list
+         below load only from hosts named in img-src. The build checks that
+         no script this page can load needs more than this
+         (tooling/check-outer-bundle.mjs).
+
+         A world the visitor made gets a link by being handed, in a form, to
+         a service's own page. This page names no service, so no form may
+         leave it (its form-action is 'none') and it tells nobody where a visitor
+         came from (no-referrer, below). A deployment that names one gives
+         the build a single value, WEBVERSE_HANDOFF=<the service's
+         address>, and the build writes three lines from it
+         (tooling/outer-page.mjs): a webverse-handoff meta beside the
+         frames domain; "https:" and that origin as where a form may go,
+         in place of 'none'; and strict-origin as the referrer policy. The
+         build then checks them, and that nothing else of the policy has
+         widened, and the page checks its own when it starts.
+
+         In this markup a form may then go to any https site, because a
+         visitor can add a service of their own for Get a link, which
+         this page was not built with, and a page cannot widen its own
+         policy from script. It can narrow it, and does: the first
+         statement of its script puts a second policy in this head that
+         lets a form go only to the services named here and the ones this
+         visitor added (src/outer/narrowPolicy.ts). The browser enforces
+         both. The page asks nobody but itself for anything, with a
+         service or without. Scripts, workers, styles and fonts stay this
+         page's own.
+
+         The value may name several services, each with what the menu is
+         to call it: "Harbor=https://a.example/handoff; Other=https://
+         b.example/in". Each gets a meta of its own, with its name in
+         data-name, and its origin in form-action. The first is the one a
+         visitor gets until they choose. -->
+
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; frame-src http://frame.localhost:* https://frame.localhost:*; form-action 'none'; base-uri 'none'; require-trusted-types-for 'script'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="dark light" />
+    <link rel="icon" type="image/png" href="./webverse-icon.png" />
+    <title>WebVerse</title>
+    <link rel="stylesheet" href="/src/outer/outer.css" />
+    <!-- The worlds this page offers: a title, an address, and a picture if
+         there is one. Only "url" is required. These are the worlds in this
+         folder, so the page works with no network; a host page lists its
+         own. -->
+    <script type="application/json" id="webverse-worlds">
+      [
+        { "title": "Overlook", "url": "worlds/overlook/index.veml", "picture": "worlds/overlook/picture.jpg" },
+        { "title": "The falls", "url": "worlds/Gullfoss/index.veml", "picture": "worlds/Gullfoss/picture.jpg" },
+        { "title": "A small example", "url": "worlds/veml40-example/index.veml", "picture": "worlds/veml40-example/picture.jpg" }
+      ]
+    </script>
+  </head>
+  <body>
+    <script type="module" src="/src/outer/outerMain.ts"></script>
+  </body>
+</html>

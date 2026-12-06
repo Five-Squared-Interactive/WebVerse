@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 7.1 AC3 equivalence twin (XML side). The SAME world is authored in
+     equivalence.html (the veml-* dialect); the two parse to DEEP-EQUAL
+     VemlDocuments. Namespace-less root (declaredVersion 'none' — the dominant
+     wire shape AND what the HTML dialect records). Covers: title, background
+     color, environment/spawn, a sizetransform floor, a nested container with a
+     scaletransform primitive child, and a primitive carrying a VEML 3.1 link. -->
+<veml>
+  <metadata>
+    <title>Equivalence World</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#20242eff</color>
+    </background>
+    <spawn>
+      <position x="0" y="0" z="0"></position>
+      <rotation x="0" y="0" z="0" w="1"></rotation>
+    </spawn>
+
+    <entity xsi:type="cubemesh" tag="floor">
+      <transform xsi:type="sizetransform">
+        <position x="0" y="-0.5" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <size x="40" y="1" z="40"></size>
+      </transform>
+      <color>#333a44ff</color>
+    </entity>
+
+    <entity xsi:type="container" tag="group">
+      <transform xsi:type="scaletransform">
+        <position x="-3" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <entity xsi:type="spheremesh" tag="child-sphere">
+        <transform xsi:type="scaletransform">
+          <position x="0" y="1" z="0"></position>
+          <rotation x="0" y="0" z="0" w="1"></rotation>
+          <scale x="1" y="1" z="1"></scale>
+        </transform>
+        <color>blue</color>
+      </entity>
+    </entity>
+
+    <entity xsi:type="cubemesh" tag="portal">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="1" z="-6"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <link href="portal-b.veml">To B</link>
+      <color>#5a78d2ff</color>
+    </entity>
+  </environment>
+</veml>

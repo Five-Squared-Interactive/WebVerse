@@ -1,0 +1,20 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1">
+  <metadata>
+    <title>Scripted World</title>
+    <script>script-a.js</script>
+    <script>script-b.js</script>
+    <script>script-throw.js</script>
+    <script>script-timers.js</script>
+  </metadata>
+  <environment>
+    <background><color>#20304aff</color></background>
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="30" y="1" z="30"></scale>
+      </transform>
+      <color>#3a5f3aff</color>
+    </entity>
+  </environment>
+</veml>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0"
+      xmlns:water="http://www.fivesqd.com/schemas/veml/4.0/profiles/water"
+      version="4.0">
+  <metadata>
+    <title>Lakeside</title>
+    <profile>water</profile>
+  </metadata>
+  <environment>
+    <background color="#87ceebff"/>
+    <entry-point id="default">
+      <position x="0" y="1" z="-20"/>
+    </entry-point>
+    <primitive tag="shore" shape="cube" color="#6b7a4aff">
+      <transform><position x="0" y="-0.5" z="40"/><scale x="80" y="1" z="20"/></transform>
+    </primitive>
+    <primitive tag="lakebed" shape="cube" color="#4a4538ff">
+      <transform><position x="0" y="-3.5" z="-20"/><scale x="200" y="1" z="120"/></transform>
+    </primitive>
+    <water:body color="#2a6f97ff" deep-color="#0b2a3aff" clarity="6" waves="0.2">
+      <transform><position x="0" y="0" z="-20"/><scale x="200" y="4" z="120"/></transform>
+    </water:body>
+    <water:blocker>
+      <transform><position x="40" y="0" z="-20"/><scale x="8" y="4" z="6"/></transform>
+    </water:blocker>
+  </environment>
+</veml>

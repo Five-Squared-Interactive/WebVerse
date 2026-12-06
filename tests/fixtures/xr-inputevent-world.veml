@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 5.4 IWER VR e2e — XR controller input routes through the runtime's
+     EXISTING inputevent dispatcher names (trigger->left, grip->right,
+     thumbstick->move). A script logs each to Logging (e2e reads
+     scriptReport.testLog). joystick-motion OFF so the stick only fires the
+     'move' inputevent (no rig translation confusing the assert). -->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1">
+  <metadata>
+    <title>XR Inputevent World</title>
+    <script>xr-inputevent.js</script>
+    <inputevent input="left" event="OnLeft(?)" />
+    <inputevent input="right" event="OnRight(?)" />
+    <inputevent input="move" event="OnMove(?)" />
+  </metadata>
+  <environment>
+    <background><color>#20304aff</color></background>
+    <entity xsi:type="cubemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="-0.1" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="0.2" z="40"></scale>
+      </transform>
+      <color>#3a5f3aff</color>
+    </entity>
+  </environment>
+</veml>

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata>
+    <title>A made-up district</title>
+  </metadata>
+  <environment>
+    <background color="#9fc4e8ff"/>
+    <navigation modes="walk fly"/>
+    <entry-point id="default">
+      <position x="240" y="3.26" z="60"/>
+      <rotation x="0" y="0.707107" z="0" w="0.707107"/>
+    </entry-point>
+    <asset tag="0_0" src="tiles/0_0.glb">
+      <transform><position x="0" y="0" z="0"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="65.888 21.242 65.888" size="131.775 41.204 131.775"/>
+    </asset>
+    <asset tag="1_0" src="tiles/1_0.glb">
+      <transform><position x="128" y="0" z="0"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="62.944 23.226 64" size="130.112 44.146 128"/>
+    </asset>
+    <asset tag="2_0" src="tiles/2_0.glb">
+      <transform><position x="256" y="0" z="0"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="61.474 25.867 64" size="133.948 46.85 128"/>
+    </asset>
+    <asset tag="3_0" src="tiles/3_0.glb">
+      <transform><position x="384" y="0" z="0"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="47.2 24.122 65.888" size="97.6 39.508 131.775"/>
+    </asset>
+    <asset tag="0_1" src="tiles/0_1.glb">
+      <transform><position x="0" y="0" z="128"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="65.171 23.853 62.944" size="130.343 45.762 130.112"/>
+    </asset>
+    <asset tag="1_1" src="tiles/1_1.glb">
+      <transform><position x="128" y="0" z="128"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="65.012 23.818 63.75" size="131.024 43.956 128.5"/>
+    </asset>
+    <asset tag="2_1" src="tiles/2_1.glb">
+      <transform><position x="256" y="0" z="128"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="61.25 26.707 65.012" size="133.5 46.935 131.024"/>
+    </asset>
+    <asset tag="3_1" src="tiles/3_1.glb">
+      <transform><position x="384" y="0" z="128"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="47.25 26.295 62.944" size="97.5 42.539 130.112"/>
+    </asset>
+    <asset tag="0_2" src="tiles/0_2.glb">
+      <transform><position x="0" y="0" z="256"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="65.888 24.194 61.5" size="131.775 44.809 133"/>
+    </asset>
+    <asset tag="1_2" src="tiles/1_2.glb">
+      <transform><position x="128" y="0" z="256"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="62.944 26.217 61.974" size="130.112 47.248 132.948"/>
+    </asset>
+    <asset tag="2_2" src="tiles/2_2.glb">
+      <transform><position x="256" y="0" z="256"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="61.724 27.439 61.25" size="133.448 47.115 133.5"/>
+    </asset>
+    <asset tag="3_2" src="tiles/3_2.glb">
+      <transform><position x="384" y="0" z="256"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="47.776 25.788 61.5" size="96.448 39.96 133"/>
+    </asset>
+    <asset tag="0_3" src="tiles/0_3.glb">
+      <transform><position x="0" y="0" z="384"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="64 22.228 47.25" size="128 39.346 97.5"/>
+    </asset>
+    <asset tag="1_3" src="tiles/1_3.glb">
+      <transform><position x="128" y="0" z="384"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="64.918 25.725 47.776" size="130.837 44.889 96.448"/>
+    </asset>
+    <asset tag="2_3" src="tiles/2_3.glb">
+      <transform><position x="256" y="0" z="384"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="61.75 26.908 47.25" size="132.5 44.457 97.5"/>
+    </asset>
+    <asset tag="3_3" src="tiles/3_3.glb">
+      <transform><position x="384" y="0" z="384"/><rotation x="0" y="0" z="0" w="1"/><scale x="1" y="1" z="1"/></transform>
+      <bounds center="47.25 8.033 47.25" size="97.5 3.135 97.5"/>
+    </asset>
+  </environment>
+</veml>

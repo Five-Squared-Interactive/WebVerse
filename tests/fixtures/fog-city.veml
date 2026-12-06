@@ -1,0 +1,543 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A street at dusk for the fog profile's e2e: a low fog along it, 64 street
+     lamps each with a cone of light, a tram with a headlight, and a long low
+     volume over the road. Generated; the lamps differ only in place. -->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0"
+      xmlns:fog="http://www.fivesqd.com/schemas/veml/4.0/profiles/fog"
+      version="4.0">
+  <metadata>
+    <title>Fog city street</title>
+    <profile>fog</profile>
+  </metadata>
+  <environment>
+    <background color="#2b3040ff"/>
+    <fog:fog amount="0.4" height="3" floor="0" color="#c9ced6ff" patchiness="0.5" haze="1"/>
+    <entry-point id="default"><position x="0" y="0" z="0"/></entry-point>
+    <entry-point id="under-lamp"><position x="-5" y="0" z="-4"/></entry-point>
+    <primitive tag="street" shape="cube"><transform><position x="0" y="-0.5" z="-100"/><scale x="14" y="1" z="220"/></transform></primitive>
+    <entity tag="road-mist">
+      <transform><position x="0" y="0.6" z="-100"/><scale x="10" y="1.2" z="200"/></transform>
+      <fog:volume shape="box" density="0.05" color="#c9ced6ff" falloff="0.8"/>
+    </entity>
+    <entity tag="tram">
+      <transform><position x="0" y="0" z="-30"/></transform>
+      <primitive tag="tram-body" shape="cube"><transform><position x="0" y="1.5" z="0"/><scale x="2.4" y="3" z="10"/></transform></primitive>
+      <entity tag="tram-headlight">
+        <transform><position x="0" y="1" z="9"/><rotation x="0.7071068" y="0" z="0" w="0.7071068"/><scale x="1.5" y="8" z="1.5"/></transform>
+        <fog:volume shape="cylinder" density="0.1" color="#fff6dcff" falloff="0.6" glow="0.8"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-0">
+      <transform><position x="-5" y="0" z="-4"/></transform>
+      <primitive tag="lamp-post-0" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-0">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-1">
+      <transform><position x="5" y="0" z="-4"/></transform>
+      <primitive tag="lamp-post-1" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-1">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-2">
+      <transform><position x="-5" y="0" z="-10"/></transform>
+      <primitive tag="lamp-post-2" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-2">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-3">
+      <transform><position x="5" y="0" z="-10"/></transform>
+      <primitive tag="lamp-post-3" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-3">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-4">
+      <transform><position x="-5" y="0" z="-16"/></transform>
+      <primitive tag="lamp-post-4" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-4">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-5">
+      <transform><position x="5" y="0" z="-16"/></transform>
+      <primitive tag="lamp-post-5" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-5">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-6">
+      <transform><position x="-5" y="0" z="-22"/></transform>
+      <primitive tag="lamp-post-6" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-6">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-7">
+      <transform><position x="5" y="0" z="-22"/></transform>
+      <primitive tag="lamp-post-7" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-7">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-8">
+      <transform><position x="-5" y="0" z="-28"/></transform>
+      <primitive tag="lamp-post-8" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-8">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-9">
+      <transform><position x="5" y="0" z="-28"/></transform>
+      <primitive tag="lamp-post-9" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-9">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-10">
+      <transform><position x="-5" y="0" z="-34"/></transform>
+      <primitive tag="lamp-post-10" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-10">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-11">
+      <transform><position x="5" y="0" z="-34"/></transform>
+      <primitive tag="lamp-post-11" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-11">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-12">
+      <transform><position x="-5" y="0" z="-40"/></transform>
+      <primitive tag="lamp-post-12" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-12">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-13">
+      <transform><position x="5" y="0" z="-40"/></transform>
+      <primitive tag="lamp-post-13" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-13">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-14">
+      <transform><position x="-5" y="0" z="-46"/></transform>
+      <primitive tag="lamp-post-14" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-14">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-15">
+      <transform><position x="5" y="0" z="-46"/></transform>
+      <primitive tag="lamp-post-15" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-15">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-16">
+      <transform><position x="-5" y="0" z="-52"/></transform>
+      <primitive tag="lamp-post-16" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-16">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-17">
+      <transform><position x="5" y="0" z="-52"/></transform>
+      <primitive tag="lamp-post-17" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-17">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-18">
+      <transform><position x="-5" y="0" z="-58"/></transform>
+      <primitive tag="lamp-post-18" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-18">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-19">
+      <transform><position x="5" y="0" z="-58"/></transform>
+      <primitive tag="lamp-post-19" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-19">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-20">
+      <transform><position x="-5" y="0" z="-64"/></transform>
+      <primitive tag="lamp-post-20" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-20">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-21">
+      <transform><position x="5" y="0" z="-64"/></transform>
+      <primitive tag="lamp-post-21" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-21">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-22">
+      <transform><position x="-5" y="0" z="-70"/></transform>
+      <primitive tag="lamp-post-22" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-22">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-23">
+      <transform><position x="5" y="0" z="-70"/></transform>
+      <primitive tag="lamp-post-23" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-23">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-24">
+      <transform><position x="-5" y="0" z="-76"/></transform>
+      <primitive tag="lamp-post-24" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-24">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-25">
+      <transform><position x="5" y="0" z="-76"/></transform>
+      <primitive tag="lamp-post-25" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-25">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-26">
+      <transform><position x="-5" y="0" z="-82"/></transform>
+      <primitive tag="lamp-post-26" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-26">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-27">
+      <transform><position x="5" y="0" z="-82"/></transform>
+      <primitive tag="lamp-post-27" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-27">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-28">
+      <transform><position x="-5" y="0" z="-88"/></transform>
+      <primitive tag="lamp-post-28" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-28">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-29">
+      <transform><position x="5" y="0" z="-88"/></transform>
+      <primitive tag="lamp-post-29" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-29">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-30">
+      <transform><position x="-5" y="0" z="-94"/></transform>
+      <primitive tag="lamp-post-30" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-30">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-31">
+      <transform><position x="5" y="0" z="-94"/></transform>
+      <primitive tag="lamp-post-31" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-31">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-32">
+      <transform><position x="-5" y="0" z="-100"/></transform>
+      <primitive tag="lamp-post-32" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-32">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-33">
+      <transform><position x="5" y="0" z="-100"/></transform>
+      <primitive tag="lamp-post-33" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-33">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-34">
+      <transform><position x="-5" y="0" z="-106"/></transform>
+      <primitive tag="lamp-post-34" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-34">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-35">
+      <transform><position x="5" y="0" z="-106"/></transform>
+      <primitive tag="lamp-post-35" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-35">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-36">
+      <transform><position x="-5" y="0" z="-112"/></transform>
+      <primitive tag="lamp-post-36" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-36">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-37">
+      <transform><position x="5" y="0" z="-112"/></transform>
+      <primitive tag="lamp-post-37" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-37">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-38">
+      <transform><position x="-5" y="0" z="-118"/></transform>
+      <primitive tag="lamp-post-38" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-38">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-39">
+      <transform><position x="5" y="0" z="-118"/></transform>
+      <primitive tag="lamp-post-39" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-39">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-40">
+      <transform><position x="-5" y="0" z="-124"/></transform>
+      <primitive tag="lamp-post-40" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-40">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-41">
+      <transform><position x="5" y="0" z="-124"/></transform>
+      <primitive tag="lamp-post-41" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-41">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-42">
+      <transform><position x="-5" y="0" z="-130"/></transform>
+      <primitive tag="lamp-post-42" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-42">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-43">
+      <transform><position x="5" y="0" z="-130"/></transform>
+      <primitive tag="lamp-post-43" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-43">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-44">
+      <transform><position x="-5" y="0" z="-136"/></transform>
+      <primitive tag="lamp-post-44" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-44">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-45">
+      <transform><position x="5" y="0" z="-136"/></transform>
+      <primitive tag="lamp-post-45" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-45">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-46">
+      <transform><position x="-5" y="0" z="-142"/></transform>
+      <primitive tag="lamp-post-46" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-46">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-47">
+      <transform><position x="5" y="0" z="-142"/></transform>
+      <primitive tag="lamp-post-47" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-47">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-48">
+      <transform><position x="-5" y="0" z="-148"/></transform>
+      <primitive tag="lamp-post-48" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-48">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-49">
+      <transform><position x="5" y="0" z="-148"/></transform>
+      <primitive tag="lamp-post-49" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-49">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-50">
+      <transform><position x="-5" y="0" z="-154"/></transform>
+      <primitive tag="lamp-post-50" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-50">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-51">
+      <transform><position x="5" y="0" z="-154"/></transform>
+      <primitive tag="lamp-post-51" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-51">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-52">
+      <transform><position x="-5" y="0" z="-160"/></transform>
+      <primitive tag="lamp-post-52" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-52">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-53">
+      <transform><position x="5" y="0" z="-160"/></transform>
+      <primitive tag="lamp-post-53" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-53">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-54">
+      <transform><position x="-5" y="0" z="-166"/></transform>
+      <primitive tag="lamp-post-54" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-54">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-55">
+      <transform><position x="5" y="0" z="-166"/></transform>
+      <primitive tag="lamp-post-55" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-55">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-56">
+      <transform><position x="-5" y="0" z="-172"/></transform>
+      <primitive tag="lamp-post-56" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-56">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-57">
+      <transform><position x="5" y="0" z="-172"/></transform>
+      <primitive tag="lamp-post-57" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-57">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-58">
+      <transform><position x="-5" y="0" z="-178"/></transform>
+      <primitive tag="lamp-post-58" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-58">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-59">
+      <transform><position x="5" y="0" z="-178"/></transform>
+      <primitive tag="lamp-post-59" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-59">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-60">
+      <transform><position x="-5" y="0" z="-184"/></transform>
+      <primitive tag="lamp-post-60" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-60">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-61">
+      <transform><position x="5" y="0" z="-184"/></transform>
+      <primitive tag="lamp-post-61" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-61">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-62">
+      <transform><position x="-5" y="0" z="-190"/></transform>
+      <primitive tag="lamp-post-62" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-62">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+    <entity tag="street-lamp-63">
+      <transform><position x="5" y="0" z="-190"/></transform>
+      <primitive tag="lamp-post-63" shape="cylinder"><transform><position x="0" y="2.5" z="0"/><scale x="0.15" y="5" z="0.15"/></transform></primitive>
+      <entity tag="lamp-light-63">
+        <transform><position x="0" y="2.5" z="0"/><scale x="3" y="5" z="3"/></transform>
+        <fog:volume shape="cone" density="0.15" color="#ffe2a8ff" falloff="0.5" glow="0.6"/>
+      </entity>
+    </entity>
+  </environment>
+</veml>

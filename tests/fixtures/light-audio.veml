@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 2.4 light + audio fixture.
+     - A primitive floor at origin (walkable, from 2.3).
+     - directional / point / spot lights (point+spot carry color/intensity/range;
+       spot carries spot-angle). One light with NO light-type/color asserts the
+       directional-white-intensity-1 Unity default.
+     - An audio entity: audio-file → assets/blip.wav, auto-play true, loop true,
+       volume 0.5, positioned off-origin (spatial). Autoplay is gesture-gated.
+     - A light with a sizetransform exercises the reject path. -->
+<veml>
+  <metadata>
+    <title>Light and Audio Fixture</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#0a0e18ff</color>
+    </background>
+
+    <!-- Primitive FLOOR spanning the origin column (walkable). -->
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#26304aff</color>
+    </entity>
+
+    <!-- Explicit directional light with color + intensity. -->
+    <entity xsi:type="light" tag="key-light">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="10" z="0"></position>
+        <rotation x="0.3" y="0" z="0" w="0.954"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <light-type>directional</light-type>
+      <color>#fff0d0ff</color>
+      <intensity>0.8</intensity>
+      <cast-shadows>false</cast-shadows>
+    </entity>
+
+    <!-- Point light with color/intensity/range. -->
+    <entity xsi:type="light" tag="point-fill">
+      <transform xsi:type="scaletransform">
+        <position x="4" y="3" z="4"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <light-type>point</light-type>
+      <color>#4060ffff</color>
+      <intensity>1.5</intensity>
+      <range>12</range>
+    </entity>
+
+    <!-- Spot light with spot-angle (degrees). -->
+    <entity xsi:type="light" tag="spot-accent">
+      <transform xsi:type="scaletransform">
+        <position x="-4" y="5" z="-4"></position>
+        <rotation x="0.5" y="0" z="0" w="0.866"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <light-type>spot</light-type>
+      <color>#ff8040ff</color>
+      <intensity>2</intensity>
+      <range>20</range>
+      <spot-angle>35</spot-angle>
+    </entity>
+
+    <!-- Bare light: no light-type/color → directional, white, intensity 1
+         (the Unity oracle default). Scale is deliberately non-unit to prove
+         "scale is ignored". -->
+    <entity xsi:type="light" tag="default-light">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="8" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="5" y="5" z="5"></scale>
+      </transform>
+    </entity>
+
+    <!-- Spatial audio (gesture-gated autoplay). -->
+    <entity xsi:type="audio" tag="ambient-audio">
+      <transform xsi:type="scaletransform">
+        <position x="6" y="1" z="2"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <audio-file>assets/blip.wav</audio-file>
+      <auto-play>true</auto-play>
+      <loop>true</loop>
+      <volume>0.5</volume>
+    </entity>
+
+    <!-- Reject path: a light with a sizetransform must be skipped + warned. -->
+    <entity xsi:type="light" tag="bad-light">
+      <transform xsi:type="sizetransform">
+        <position x="0" y="1" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <size x="1" y="1" z="1"></size>
+      </transform>
+      <light-type>point</light-type>
+    </entity>
+  </environment>
+</veml>

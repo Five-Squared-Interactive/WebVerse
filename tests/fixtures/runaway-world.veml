@@ -1,0 +1,17 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/3.1">
+  <metadata>
+    <title>Runaway Script World</title>
+    <script>runaway.js</script>
+  </metadata>
+  <environment>
+    <background><color>#402020ff</color></background>
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="30" y="1" z="30"></scale>
+      </transform>
+      <color>#5a3a3aff</color>
+    </entity>
+  </environment>
+</veml>

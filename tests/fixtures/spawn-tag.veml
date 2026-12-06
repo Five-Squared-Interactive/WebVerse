@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 2.7 AC(b) fixture: NO 3.1 environment/spawn. A walkable floor
+     spanning the origin column, an entity carrying tag="spawn" at a NON-origin
+     position (a container — no mesh — so it never interferes with grounding),
+     and a decoy cube so the tag lookup is meaningful. The browser must resolve
+     the entry pose to the tagged entity's world position (yaw 0). Namespace-
+     less root (the wire-dominant shape, conformance A.3). -->
+<veml>
+  <metadata>
+    <title>Spawn Tag Fixture</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#20242eff</color>
+    </background>
+
+    <!-- Walkable floor spanning origin (planemesh = XZ quad; scale x,1,z). -->
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="20" y="1" z="20"></scale>
+      </transform>
+      <color>#3a5f3aff</color>
+    </entity>
+
+    <!-- The legacy spawn fallback: an entity carrying tag="spawn". A container
+         (no mesh) at (6, 0, -4) — its world position is the resolved feet. -->
+    <entity xsi:type="container" tag="spawn">
+      <transform xsi:type="scaletransform">
+        <position x="6" y="0" z="-4"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+    </entity>
+
+    <!-- A decoy so the world has content and the tag lookup is a real choice. -->
+    <entity xsi:type="cubemesh" tag="decoration">
+      <transform xsi:type="scaletransform">
+        <position x="-3" y="0.5" z="2"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <color>#c05a3cff</color>
+    </entity>
+  </environment>
+</veml>

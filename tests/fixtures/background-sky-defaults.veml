@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 3.2 e2e fixture — a DEFAULTS-ONLY lite-procedural-sky (AC1) with NO
+     sun-entity-tag. It must render using the XSD defaults for
+     ground/horizon/sun and fall back to a DEFAULT sun direction (the missing-sun
+     fallback: Unity would refuse the sky; v4 renders it + warns, never failing).
+     A floor gives grounding. -->
+<veml>
+  <metadata>
+    <title>Default Procedural Sky World</title>
+  </metadata>
+  <environment>
+    <background>
+      <lite-procedural-sky />
+    </background>
+
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="0" z="0"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="40" y="1" z="40"></scale>
+      </transform>
+      <color>#2a3042ff</color>
+    </entity>
+  </environment>
+</veml>

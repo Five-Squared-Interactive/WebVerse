@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Story 2.7 AC(d) fixture: NO spawn, NO tag="spawn". Entity geometry is
+     authored FAR from origin (~(0,-1500,-1500) — the Gullfoss-scale off-origin
+     case, lessons-learned §4), kept as PRIMITIVES so no glb chunk/network is
+     needed. The origin spawn sees no geometry, so the browser must AUTO-FRAME:
+     relocate the player to frame the content, never presenting a blank view.
+     Content is compact (a small floor + a cube) so the framed sphere — and the
+     e2e assertion — is stable. Namespace-less root (conformance A.3). -->
+<veml>
+  <metadata>
+    <title>Off-Origin Auto-Frame Fixture</title>
+  </metadata>
+  <environment>
+    <background>
+      <color>#101018ff</color>
+    </background>
+
+    <!-- Walkable floor centered far from origin (planemesh = XZ quad). -->
+    <entity xsi:type="planemesh" tag="floor">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="-1500" z="-1500"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="10" y="1" z="10"></scale>
+      </transform>
+      <color>#3a5f3aff</color>
+    </entity>
+
+    <!-- A marker cube sitting on that floor — the content to frame. -->
+    <entity xsi:type="cubemesh" tag="landmark">
+      <transform xsi:type="scaletransform">
+        <position x="0" y="-1499.5" z="-1500"></position>
+        <rotation x="0" y="0" z="0" w="1"></rotation>
+        <scale x="1" y="1" z="1"></scale>
+      </transform>
+      <color>#d2a05aff</color>
+    </entity>
+  </environment>
+</veml>

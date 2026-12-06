@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Story 7.1 AC3 equivalence twin (HTML dialect side). The SAME world as
+     equivalence.veml — parseVemlHtml(this) deep-equals parseVeml(equivalence.veml).
+     Shorthand attributes carry everything (no nested transform/environment/
+     metadata wrappers): size -> sizetransform, scale -> scaletransform,
+     position/rotation quaternion, link + link-label -> the VEML 3.1 link. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Equivalence World</title>
+  </head>
+  <body>
+    <veml-world title="Equivalence World">
+      <veml-background color="#20242eff"></veml-background>
+      <veml-spawn position="0 0 0" rotation="0 0 0 1"></veml-spawn>
+
+      <veml-cubemesh tag="floor" position="0 -0.5 0" size="40 1 40" color="#333a44ff"></veml-cubemesh>
+
+      <veml-container tag="group" position="-3 0 0" scale="1 1 1">
+        <veml-spheremesh tag="child-sphere" position="0 1 0" scale="1 1 1" color="blue"></veml-spheremesh>
+      </veml-container>
+
+      <veml-cubemesh tag="portal" position="0 1 -6" scale="1 1 1" link="portal-b.veml" link-label="To B" color="#5a78d2ff"></veml-cubemesh>
+    </veml-world>
+  </body>
+</html>
