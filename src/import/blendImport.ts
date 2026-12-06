@@ -21,6 +21,7 @@
 import { buildWorld, type BuiltWorld } from '@fivesqd/ingest/browser';
 import exportScript from '@fivesqd/ingest/blend_export.py?raw';
 import { blenderRunWorker } from './blendCores';
+import { blenderFailure } from './blendFailure';
 import { blenderOutputs, BLENDER_OUT_GLB, BLENDER_OUT_REPORT } from './blendOutputs';
 import { stageReporter, type BlendStage } from './blendStages';
 import type { ImportFile } from './importFiles';
@@ -199,10 +200,10 @@ async function convertBlend(
     marked.add(what);
     console.info(`[webverse] blend: ${what} at ${Date.now() - startedAt} ms`);
   };
-  /** The work is over without a world: say why, and stop counting. */
-  const failed = (heading: string, lines: string[]): false => {
+  /** The work is over without a world: say why, and stop counting. `why`: the detail for the account, where the card says less. */
+  const failed = (heading: string, lines: string[], why = lines.join(' ')): false => {
     report.stop();
-    watch?.({ stage: 'failed', why: `${heading}: ${lines.join(' ')}` });
+    watch?.({ stage: 'failed', why: `${heading}: ${why}` });
     showStage(doc, 'failed', heading, lines, [done]);
     return false;
   };
@@ -258,7 +259,8 @@ async function convertBlend(
     });
   } catch (err) {
     const e = err as Error & { output?: string };
-    return failed(`Blender could not convert ${model.name}`, [e.message, ...(e.output ? e.output.split('\n').slice(-6) : [])]);
+    const { lines, why } = blenderFailure(e.message, e.output);
+    return failed(`Blender could not convert ${model.name}`, lines, why);
   }
   report.stop();
   mark('Blender done');
