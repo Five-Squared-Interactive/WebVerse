@@ -480,8 +480,14 @@ function parseMetadata(
     inputEvents: [],
     synchronizationServices: [],
   };
+  // A 3.x document's own defaults for VR are 3.0's (no stick motion, no ray on the left hand), which are not
+  // 4.0's: what it leaves unsaid is written in, as the XML reader writes it (parser.ts).
+  const withLegacyVr = (m: VemlMetadata): VemlMetadata => {
+    m.controlFlags = { joystickMotion: false, leftVrPointer: 'none', ...(m.controlFlags ?? {}) };
+    return m;
+  };
   const metadataEl = worldEl ? firstStructure(worldEl, 'veml-metadata') : undefined;
-  if (!metadataEl) return metadata;
+  if (!metadataEl) return withLegacyVr(metadata);
   for (const child of Array.from(metadataEl.children)) {
     if (!child.localName.startsWith(VEML_PREFIX)) continue; // page furniture
     const kind = metadataChildKind(child.localName);
@@ -491,7 +497,7 @@ function parseMetadata(
     }
     METADATA_HANDLERS[kind](child, metadata, worldDocUrl);
   }
-  return metadata;
+  return withLegacyVr(metadata);
 }
 
 // ---------------------------------------------------------------------------

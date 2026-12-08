@@ -137,3 +137,35 @@ describe('what the page keeps of a message', () => {
     expect(frameMessageSize({ type: 'open', url: 'https://a.example/', gesture: true })).toBe(18);
   });
 });
+
+describe('asking to be made again', () => {
+  it('is one word, with one more for VR and nothing else in it, and costs nothing to send', () => {
+    expect(readFrameMessage(frameMessage({ type: 'again' }))).toEqual({ type: 'again' });
+    expect(readFrameMessage(frameMessage({ type: 'again', vr: true }))).toEqual({ type: 'again', vr: true });
+    expect(readFrameMessage({ ...frameMessage({ type: 'again' }), vr: 'yes', url: 'https://x.example/', engine: 'webgl2' })).toEqual({ type: 'again' });
+    expect(frameMessageSize({ type: 'again', vr: true })).toBe(0);
+  });
+});
+
+describe('asking to be made again in WebGL2', () => {
+  it('is the same word with one more, and nothing else in it', () => {
+    expect(readFrameMessage(frameMessage({ type: 'again', webgl2: true }))).toEqual({ type: 'again', webgl2: true });
+    expect(readFrameMessage({ ...frameMessage({ type: 'again' }), webgl2: 'yes' })).toEqual({ type: 'again' });
+  });
+});
+
+describe('a press on the bar drawn in a headset', () => {
+  it('is one of four words and nothing else', () => {
+    for (const action of ['back', 'forward', 'reload', 'home'] as const) {
+      expect(readFrameMessage(frameMessage({ type: 'bar', action }))).toEqual({ type: 'bar', action });
+    }
+    expect(frameMessageSize({ type: 'bar', action: 'home' })).toBe(0);
+  });
+
+  it('any other word, or one with more on it, is no message or only the word', () => {
+    for (const action of ['close', 'open', '', 'BACK', 'https://x.example/', 5, null]) {
+      expect(readFrameMessage({ ...frameMessage({ type: 'ready' }), type: 'bar', action }), String(action)).toBeNull();
+    }
+    expect(readFrameMessage({ ...frameMessage({ type: 'bar', action: 'back' }), url: 'https://x.example/' })).toEqual({ type: 'bar', action: 'back' });
+  });
+});

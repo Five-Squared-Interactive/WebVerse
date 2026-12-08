@@ -33,10 +33,10 @@ describe('resolveVrLocomotionConfig — controlflags → config + comfort defaul
     expect(resolveVrLocomotionConfig({ turnLocomotion: '  SNAP ' }).turn).toBe('snap');
   });
 
-  it('ABSENT controlflags → comfort defaults: snap turn ON, joystick-motion OFF', () => {
+  it('a world that says nothing can be walked in: the turn is in steps and the move stick walks the visitor', () => {
     const c = resolveVrLocomotionConfig(undefined);
-    expect(c.turn).toBe('snap'); // comfort default: snap turn
-    expect(c.joystickMotion).toBe(false); // comfort default: stick motion off
+    expect(c.turn).toBe('snap');
+    expect(c.joystickMotion).toBe(true);
   });
 
   it('ABSENT turn-locomotion field → snap default (no crash)', () => {
@@ -48,10 +48,10 @@ describe('resolveVrLocomotionConfig — controlflags → config + comfort defaul
     expect(resolveVrLocomotionConfig({ turnLocomotion: '' }).turn).toBe('snap');
   });
 
-  it('joystick-motion only true when === true', () => {
+  it('the move stick walks the visitor unless the world says it does not', () => {
     expect(resolveVrLocomotionConfig({ joystickMotion: true }).joystickMotion).toBe(true);
     expect(resolveVrLocomotionConfig({ joystickMotion: false }).joystickMotion).toBe(false);
-    expect(resolveVrLocomotionConfig({}).joystickMotion).toBe(false);
+    expect(resolveVrLocomotionConfig({}).joystickMotion).toBe(true);
   });
 });
 

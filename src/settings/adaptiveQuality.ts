@@ -184,6 +184,12 @@ export function createAdaptiveQuality(o: {
   device: DeviceFacts;
   store?: TierStore;
   /**
+   * A tier Auto is held to from now on, whatever it started at or settled on: for what is learned of the device
+   * only after the page has started (a standalone headset, which the browser reports late). Never the visitor's
+   * own choice.
+   */
+  cap?: () => QualityTier | undefined;
+  /**
    * Auto keeps the tier it starts on and only notes the steps it would take. For a page under automation, whose
    * frame times say more about the machine running the tests than about anyone's device.
    */
@@ -219,7 +225,11 @@ export function createAdaptiveQuality(o: {
   let start = held ? autoTier(o.device) : (remembered() ?? autoTier(o.device));
   let governor = fresh(start);
   let was = o.chosen();
-  const autoNow = (): QualityTier => (held ? lowerTier(start, ceiling) : governor.tier());
+  const autoNow = (): QualityTier => {
+    const tier = held ? lowerTier(start, ceiling) : governor.tier();
+    const cap = o.cap?.();
+    return cap ? lowerTier(tier, cap) : tier;
+  };
   return {
     tier: () => {
       const c = o.chosen();

@@ -150,6 +150,8 @@ interface FakeBlendWindow {
 /** Blender's windows, as the page is handed them. */
 interface FakeBlend extends BlendDeps {
   opened: FakeBlendWindow[];
+  /** How many times the page asked for a window, opened or not. */
+  asked: number;
   runtime: boolean;
   blockWindows: boolean;
 }
@@ -158,10 +160,12 @@ let blend: FakeBlend;
 function fakeBlend(): FakeBlend {
   const made: FakeBlend = {
     opened: [],
+    asked: 0,
     runtime: true,
     blockWindows: false,
     available: async () => made.runtime,
     openWindow: (url) => {
+      made.asked += 1;
       if (made.blockWindows) return null;
       const w: FakeBlendWindow = { url, closed: false, posted: [] };
       made.opened.push(w);
@@ -928,6 +932,22 @@ describe('the bar', () => {
     post(importHandoff(BUILT.title, BUILT.files));
     say({ type: 'import', state: 'opened', vr: true });
     expect(byId('outer').hasAttribute('data-vr')).toBe(true);
+  });
+
+  it('a visitor\'s own file is handed to a fresh StraightFour when its frame asks to be made again', async () => {
+    mount();
+    choose(file('loft.glb'));
+    await until(() => pageState() === 'import');
+    const first = frames()[0]!;
+    say({ type: 'import', state: 'ready' });
+    say({ type: 'again' });
+    const again = frames()[0]!;
+    expect(frames()).toHaveLength(1);
+    expect(again).not.toBe(first);
+    expect(new URL(again.src).pathname).toBe(new URL(first.src).pathname);
+    expect(secretOf(new URL(again.src).hash)).not.toBe(secretOf(new URL(first.src).hash));
+    expect(pageState()).toBe('import');
+    expect(document.body.textContent).not.toContain(STRINGS.flooded);
   });
 
   it('a place that says VR can be offered gets room at the bar\'s end for the world\'s own Enter VR button, and only while it is there', () => {
@@ -3277,7 +3297,7 @@ describe('opening a Blender file', () => {
     expect(new URL(blend.opened[0]!.url).origin).not.toBe(window.location.origin);
     await until(() => shown('outer-notice-act'));
     expect(byId('outer-notice-text').textContent).toBe(STRINGS.blendConverting('room.blend'));
-    expect(STRINGS.blendConverting('room.blend')).toBe('Blender is converting room.blend in its own window. When it says it is ready, press Open it.');
+    expect(STRINGS.blendConverting('room.blend')).toBe('Converting room.blend in the converter window. When it says it is ready, press Open it.');
     expect(byId('outer-notice-act').textContent).toBe('Open it');
     expect(sent).toEqual([]);
   });
@@ -3377,7 +3397,7 @@ describe('opening a Blender file', () => {
     await converting(file('room.blend', 'BLENDER'), file('wood.png'));
     fromWindow(pressOpenIt(), importSignal('failed'));
     await until(() => byId('outer-notice-text').textContent === STRINGS.blendFailed);
-    expect(STRINGS.blendFailed).toBe('Blender could not convert that file. Its window says what went wrong.');
+    expect(STRINGS.blendFailed).toBe('The converter could not convert that file. Its window says what went wrong.');
     expect(byId('outer-notice-act').textContent).toBe(STRINGS.blendAgain);
     expect(STRINGS.blendAgain).toBe('Convert it again');
     expect(pageState()).not.toBe('import');
@@ -3396,7 +3416,7 @@ describe('opening a Blender file', () => {
     await converting();
     fromWindow(pressOpenIt(), importSignal('stopped'));
     await until(() => byId('outer-notice-text').textContent === STRINGS.blendClosed);
-    expect(STRINGS.blendClosed).toBe('The Blender window was closed, or stopped, before it finished.');
+    expect(STRINGS.blendClosed).toBe('The converter window was closed, or stopped, before it finished.');
     expect(byId('outer-notice-act').textContent).toBe(STRINGS.blendAgain);
     byId('outer-notice-act').click();
     expect(blend.opened[blend.opened.length - 1]!.url).toBe(CONVERT());
@@ -3430,6 +3450,28 @@ describe('opening a Blender file', () => {
     await until(() => pageState() === 'import');
   });
 
+  it('with no press the browser has just seen, the page asks for no window by itself: a window it would refuse is one it then says it blocked', async () => {
+    let seen: boolean | undefined = false;
+    mount({ options: { activation: () => seen } });
+    choose(file('room.blend'));
+    await until(() => shown('outer-notice-act'));
+    // Not tried and refused: not tried. The visitor is told what to press, and that press is one the browser counts.
+    expect(blend.asked).toBe(0);
+    expect(byId('outer-notice-text').textContent).toBe(STRINGS.blendBlocked('room.blend'));
+    expect(byId('outer-notice-act').textContent).toBe(STRINGS.blendOpen);
+    seen = true;
+    byId('outer-notice-act').click();
+    expect(blend.asked).toBe(1);
+    expect(blend.opened.map((w) => w.url)).toEqual([CONVERT()]);
+  });
+
+  it('where the browser cannot say whether it saw a press, the window is tried as before', async () => {
+    mount({ options: { activation: () => undefined } });
+    choose(file('room.blend'));
+    await until(() => blend.opened.length === 1);
+    expect(blend.asked).toBe(1);
+  });
+
   it('when the window does not open by itself the page says what to press, and blames nobody', async () => {
     blend.blockWindows = true;
     mount();
@@ -3438,7 +3480,7 @@ describe('opening a Blender file', () => {
     expect(byId('outer-notice-text').textContent).toBe(STRINGS.blendBlocked('room.blend'));
     expect(STRINGS.blendBlocked('room.blend')).not.toMatch(/browser|stopped|blocked/i);
     expect(byId('outer-notice-act').textContent).toBe(STRINGS.blendOpen);
-    expect(STRINGS.blendOpen).toMatch(/Blender/);
+    expect(STRINGS.blendOpen).toBe('Open the converter');
     blend.blockWindows = false;
     byId('outer-notice-act').click();
     expect(blend.opened.map((w) => w.url)).toEqual([CONVERT()]);

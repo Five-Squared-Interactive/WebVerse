@@ -447,3 +447,35 @@ describe('VEML 4.0 §5.2 locomotion hints', () => {
     expect(result.document.environment.locomotion).toEqual({});
   });
 });
+
+// A 3.x document's own defaults are 3.0's: a visitor in VR does not walk by the stick, and the left hand has no
+// ray, unless the document says so. 4.0's defaults are the other way, so what a 3.x document left unsaid is
+// written into what is read from it, and it behaves as it always did.
+describe('a 3.x document keeps 3.0 defaults for VR', () => {
+  const doc = (metadata: string): string =>
+    `<?xml version="1.0" encoding="utf-8"?><veml xmlns="http://www.fivesqd.com/schemas/veml/3.0"><metadata><title>t</title>${metadata}</metadata><environment></environment></veml>`;
+  const flagsOf = (metadata: string) => {
+    const r = parseVeml(doc(metadata), 'https://worlds.example/w/index.veml');
+    if (!r.ok) throw new Error(JSON.stringify(r.report.errors));
+    return r.document.metadata.controlFlags;
+  };
+
+  it('with no controlflags at all: no stick motion, no left ray', () => {
+    expect(flagsOf('')).toMatchObject({ joystickMotion: false, leftVrPointer: 'none' });
+  });
+
+  it('with controlflags that leave them unsaid: the same', () => {
+    expect(flagsOf('<controlflags><turn-locomotion>smooth</turn-locomotion></controlflags>')).toMatchObject({
+      turnLocomotion: 'smooth',
+      joystickMotion: false,
+      leftVrPointer: 'none',
+    });
+  });
+
+  it('what the document does say is kept', () => {
+    expect(flagsOf('<controlflags><joystick-motion>true</joystick-motion><left-vr-pointer>teleport</left-vr-pointer></controlflags>')).toMatchObject({
+      joystickMotion: true,
+      leftVrPointer: 'teleport',
+    });
+  });
+});

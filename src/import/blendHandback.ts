@@ -203,3 +203,28 @@ export function readHandbackNote(text: string | null, now: number): HandbackNote
     return null;
   }
 }
+
+/**
+ * What covers the whole of one of Blender's windows, under its card: such a
+ * window is there to say how a conversion is going, and whatever else the
+ * page would draw (a world, a menu, a message) is not for whoever watches
+ * it. The card is lifted above the cover; everything else stays below.
+ */
+export const BLEND_WINDOW_COVER_CSS =
+  'html[data-webverse-blend-window]::before{content:"";position:fixed;inset:0;z-index:2147483000;background:#141418}' +
+  'html[data-webverse-blend-window] [data-webverse-import]{z-index:2147483001}';
+
+/**
+ * Covers the page if it is one of Blender's two windows (a window of its own
+ * with the word for one in its address). Called before anything is started,
+ * so nothing the page draws is seen first. True when it covered.
+ */
+export function coverBlendWindow(doc: Document, win: { parent: unknown; location: { href: string } }): boolean {
+  if (win.parent !== win || blendWindowMode(win.location.href) === null) return false;
+  if (doc.documentElement.hasAttribute('data-webverse-blend-window')) return true;
+  doc.documentElement.setAttribute('data-webverse-blend-window', '');
+  const style = doc.createElement('style');
+  style.textContent = BLEND_WINDOW_COVER_CSS;
+  doc.head.appendChild(style);
+  return true;
+}

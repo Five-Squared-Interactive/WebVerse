@@ -370,6 +370,9 @@ export function createEntityShare(deps: EntityShareDeps): EntityShare {
               // What this tab last wrote, it writes again, so the new room knows it.
               if (item.ownWrite) item.dirty = true;
             }
+            // Where things were left is asked only of a room that keeps it (`ops`). One whose snapshot is a
+            // document has said the document is all a joiner gets, and answers the question with a notice.
+            if (ev.snapshotFrom !== 'ops') break;
             snapshotRid = rid('s');
             settleUntil = t + SETTLE_MS;
             out(client.snapshotRequest(snapshotRid));

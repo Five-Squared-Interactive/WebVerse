@@ -45,7 +45,7 @@
  * at a new gen. An authority that restarted has no such token and says
  * RESUME_EXPIRED; the client drops it, and a fresh hello goes out on the
  * same socket — a new member, not a dead session. A refusal that is not
- * about the token (UNAUTHENTICATED, SESSION_FULL, FORBIDDEN) and a bye
+ * about the token (UNAUTHENTICATED, FORBIDDEN) and a bye
  * from the authority are FINAL: no ladder against a "no". Across the gap
  * the mirrors follow the authority's view — the others saw us leave, we
  * clear what we drew, and everyone is redrawn from their next pose.
@@ -210,6 +210,8 @@ const SETTLED_EPSILON_M = 0.001;
 export const RECONNECT_BASE_MS = 1_000;
 /** … up to this, forever: a server back an hour later gets the client back. */
 export const RECONNECT_MAX_MS = 30_000;
+/** How often a visitor a full room turned away asks again. */
+export const FULL_RETRY_MS = 30_000;
 /**
  * After a handoff, how long the others wait before following the one named to hold the room: long enough for it
  * to be holding when they arrive, so they join it rather than racing it for the room.
@@ -439,6 +441,8 @@ export function createWorldsyncSession(deps: WorldsyncSessionDeps): WorldsyncSes
   };
   /** After a handoff, until the room has re-formed: the visitor is told nothing of the switch. */
   let quiet = false;
+  /** The room was full when last asked: said once, and asked again until there is room. */
+  let full = false;
 
   const send = (text: string): void => {
     if (socket === undefined || !open) return;
@@ -627,8 +631,10 @@ export function createWorldsyncSession(deps: WorldsyncSessionDeps): WorldsyncSes
           reconnected += 1;
           reconnect = null;
           log.info(`[webverse] worldsync: back in "${event.session}" as member ${event.member} after ${reconnected === 1 ? 'a drop' : `${reconnected} drops`}`);
-          // A handed-on room is the same room to the visitor: nothing to tell.
-          if (!quiet) say('back', {});
+          // A handed-on room is the same room to the visitor: nothing to tell. One let in after waiting for room is told so.
+          if (full) say('room', {});
+          else if (!quiet) say('back', {});
+          full = false;
           quiet = false;
           return;
         }
@@ -643,6 +649,16 @@ export function createWorldsyncSession(deps: WorldsyncSessionDeps): WorldsyncSes
           // fresh join — sent on this same socket, which the host left open.
           log.info(`[webverse] worldsync: ${declaration.address} restarted; joining afresh`);
           if (socket !== undefined) greet(socket);
+          return;
+        }
+        if (event.code === 'SESSION_FULL') {
+          // The room is at its cap. Not a "no" for good: someone will leave. The visitor is told once, in plain
+          // words, walks the world on their own, and is asked for again every FULL_RETRY_MS, saying nothing.
+          log.warn(`[webverse] worldsync: ${declaration.address} is full; asking again in ${FULL_RETRY_MS} ms`);
+          if (!full) say('full', {});
+          full = true;
+          closeSocket();
+          reconnect = { attempt: 1, atMs: elapsedMs + FULL_RETRY_MS };
           return;
         }
         // Every other deny is an answer, not a blip: no ladder against a "no".

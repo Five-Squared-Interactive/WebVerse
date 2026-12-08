@@ -22,8 +22,9 @@ import { buildWorld, type BuiltWorld } from '@fivesqd/ingest/browser';
 import exportScript from '@fivesqd/ingest/blend_export.py?raw';
 import { blenderRunWorker } from './blendCores';
 import { blenderFailure } from './blendFailure';
+import { blenderNotices } from './blendNotices';
 import { blenderOutputs, BLENDER_OUT_GLB, BLENDER_OUT_REPORT } from './blendOutputs';
-import { stageReporter, type BlendStage } from './blendStages';
+import { progressOf, stageReporter, type BlendStage } from './blendStages';
 import type { ImportFile } from './importFiles';
 import { ensureImportServer } from './importServer';
 import { newWorldRoom, presentStaged, showStage, stageBuilt, type ImportDeps, type StageAction } from './importMode';
@@ -53,13 +54,18 @@ const BAKE_RESOLUTION = 512;
 const BAKE_SAMPLES = 2;
 
 const NOT_ENABLED =
-  'Blender in the browser is not enabled on this WebVerse. ' +
+  'The converter for Blender files is not enabled on this WebVerse. ' +
   "Convert the .blend with Blender's add-on (Save and Publish) or with veml-ingest on a computer with Blender.";
 
 /** The window's isolation flag, read where the DOM library does not type it. */
 const isIsolated = (win: Window): boolean => Boolean((win as Window & { crossOriginIsolated?: boolean }).crossOriginIsolated);
 
 const close = (doc: Document) => ({ label: 'Close', run: () => showStage(doc, 'closed') });
+
+/** Said where a framed page is handed a Blender file: the page around it opens the converter, in a window of its own. */
+export const UNDER_HOST = 'A Blender file is opened from the page around this one, which converts it in a window of its own.';
+/** Whether `win` is a frame with no rights, which is how a host runs this page. */
+export const underHost = (win: { origin?: string }): boolean => win.origin === 'null';
 
 /** Is the runtime served beside the app? A build ships it only when asked. */
 async function runtimeAvailable(doc: Document): Promise<boolean> {
@@ -75,6 +81,12 @@ async function runtimeAvailable(doc: Document): Promise<boolean> {
 /** Entry from the import stage: convert here if the page is isolated, otherwise reload isolated with the file kept. */
 export async function importBlend(doc: Document, model: ImportFile, sidecars: ReadonlyMap<string, Uint8Array>, deps: ImportDeps): Promise<void> {
   const win = doc.defaultView!;
+  // A page with no rights is a frame under a host. Converting here would load the page again, twice, and a frame
+  // that loads itself again is let go by its host: the file is refused in words instead.
+  if (underHost(win)) {
+    showStage(doc, 'failed', `Cannot open ${model.name} here`, [UNDER_HOST], [close(doc)]);
+    return;
+  }
   if (!(await runtimeAvailable(doc))) {
     showStage(doc, 'failed', `Cannot open ${model.name} here`, [NOT_ENABLED], [close(doc)]);
     return;
@@ -83,7 +95,7 @@ export async function importBlend(doc: Document, model: ImportFile, sidecars: Re
     await convertBlend(doc, model, sidecars, deps, null);
     return;
   }
-  showStage(doc, 'converting', `Opening ${model.name}`, ['Blender runs here, in your browser. The page reloads once to make room for it, and once more when it is done; nothing is uploaded.']);
+  showStage(doc, 'converting', `Opening ${model.name}`, ['The converter runs here, in your browser. The page reloads once to make room for it, and once more when it is done; nothing is uploaded.']);
   try {
     const server = await ensureImportServer(win);
     await stashPendingImport(server.store, server.scopeUrl, model, sidecars);
@@ -101,7 +113,7 @@ export async function resumePendingImport(doc: Document, deps: ImportDeps): Prom
   const pending = await takePendingImport(server.store, server.scopeUrl);
   if (!pending) return;
   if (!isIsolated(win)) {
-    showStage(doc, 'failed', `Could not open ${pending.model.name}`, ['The page could not be isolated for Blender in this browser. ' + NOT_ENABLED], [close(doc)]);
+    showStage(doc, 'failed', `Could not open ${pending.model.name}`, ['The page could not be isolated for the converter in this browser. ' + NOT_ENABLED], [close(doc)]);
     return;
   }
   await convertBlend(doc, pending.model, pending.sidecars, deps, null).catch(() => false);
@@ -112,7 +124,8 @@ export async function resumePendingImport(doc: Document, deps: ImportDeps): Prom
  * already be isolated, and leaves the world staged in this origin's store.
  * True once it is staged. A failure stays on the card, with `leave` as the
  * one thing to press: there is no page behind the card to go back to.
- * `watch` is told each stage; `hear` each line Blender says.
+ * `watch` is told each stage; `hear` each line Blender says; `found` what
+ * a visitor should know about the file that did convert (blendNotices.ts).
  */
 export async function convertInWindow(
   doc: Document,
@@ -122,6 +135,7 @@ export async function convertInWindow(
   leave: StageAction,
   watch?: BlendWatch,
   hear?: (line: string) => void,
+  found?: (lines: string[]) => void,
 ): Promise<boolean> {
   if (!(await runtimeAvailable(doc))) {
     watch?.({ stage: 'failed', why: 'Blender is not served beside this page' });
@@ -130,10 +144,10 @@ export async function convertInWindow(
   }
   if (!isIsolated(doc.defaultView!)) {
     watch?.({ stage: 'failed', why: 'the window is not isolated' });
-    showStage(doc, 'failed', `Could not open ${model.name}`, ['The window could not be isolated for Blender in this browser. ' + NOT_ENABLED], [leave]);
+    showStage(doc, 'failed', `Could not open ${model.name}`, ['The window could not be isolated for the converter in this browser. ' + NOT_ENABLED], [leave]);
     return false;
   }
-  return convertBlend(doc, model, sidecars, deps, leave, watch, hear).catch((err: unknown) => {
+  return convertBlend(doc, model, sidecars, deps, leave, watch, hear, found).catch((err: unknown) => {
     watch?.({ stage: 'failed', why: err instanceof Error ? err.message : String(err) });
     return false;
   });
@@ -169,6 +183,7 @@ async function convertBlend(
   leave: StageAction | null,
   watch?: BlendWatch,
   hear?: (line: string) => void,
+  found?: (lines: string[]) => void,
 ): Promise<boolean> {
   const win = doc.defaultView!;
   const done = leave ?? close(doc);
@@ -200,11 +215,14 @@ async function convertBlend(
     marked.add(what);
     console.info(`[webverse] blend: ${what} at ${Date.now() - startedAt} ms`);
   };
-  /** The work is over without a world: say why, and stop counting. `why`: the detail for the account, where the card says less. */
-  const failed = (heading: string, lines: string[], why = lines.join(' ')): false => {
+  /**
+   * The work is over without a world: say why, and stop counting. `why`: the detail for the account, where the
+   * card says less; `details`: what Blender said, folded away on the card.
+   */
+  const failed = (heading: string, lines: string[], why = lines.join(' '), details: readonly string[] = []): false => {
     report.stop();
     watch?.({ stage: 'failed', why: `${heading}: ${why}` });
-    showStage(doc, 'failed', heading, lines, [done]);
+    showStage(doc, 'failed', heading, lines, [done], undefined, details);
     return false;
   };
   report.set({ step: 'loading' });
@@ -226,7 +244,7 @@ async function convertBlend(
       },
     });
   } catch (err) {
-    return failed(`Could not open ${model.name}`, [`Blender could not be loaded: ${err instanceof Error ? err.message : String(err)}`]);
+    return failed(`Could not open ${model.name}`, [`The converter could not be loaded: ${err instanceof Error ? err.message : String(err)}`]);
   }
 
   const files: Record<string, Uint8Array> = { '/in/scene.blend': model.bytes, '/in/blend_export.py': new TextEncoder().encode(exportScript) };
@@ -237,11 +255,14 @@ async function convertBlend(
     'exec(compile(open("/in/blend_export.py").read(), "/in/blend_export.py", "exec"))',
   ].join('\n');
   const tail: string[] = [];
+  let doing: string | undefined;
+  let heard = 0;
   let result: { output: string; files: Record<string, Uint8Array> };
   try {
+    // The file is not named to the runner, which would have Blender open it on its own terms before the script
+    // runs: the script opens it, once, with the file's own Python switched off.
     result = await runner.run({
       code,
-      blendFile: '/in/scene.blend',
       files,
       onLine: (line) => {
         mark('first line from Blender');
@@ -252,15 +273,21 @@ async function convertBlend(
         hear?.(line);
         // Blender's own progress lines, not Python's warnings about the script.
         if (!/\S/.test(line) || /Warning|warning:|^\s|Traceback/.test(line)) return;
-        tail.push(line.replace(/^\d\d:\d\d:\d\d \| /, '').trim());
-        if (tail.length > 6) tail.shift();
-        report.set({ step: 'converting', file: model.name, tail: [...tail] });
+        // Where the export script says it is, once it has said so, in place of Blender's own lines.
+        const at = progressOf(line);
+        if (at !== null) doing = at;
+        else {
+          tail.push(line.replace(/^\d\d:\d\d:\d\d \| /, '').trim());
+          if (tail.length > 6) tail.shift();
+        }
+        heard += 1;
+        report.set({ step: 'converting', file: model.name, tail: [...tail], ...(doing !== undefined ? { doing } : {}), heard });
       },
     });
   } catch (err) {
     const e = err as Error & { output?: string };
-    const { lines, why } = blenderFailure(e.message, e.output);
-    return failed(`Blender could not convert ${model.name}`, lines, why);
+    const { lines, why, details } = blenderFailure(e.message, e.output);
+    return failed(`The converter could not convert ${model.name}`, lines, why, details);
   }
   report.stop();
   mark('Blender done');
@@ -268,8 +295,10 @@ async function convertBlend(
   watch?.({ stage: 'converted' });
 
   let built: BuiltWorld;
+  let notices: string[];
   try {
     const converted = blenderOutputs(result.files);
+    notices = blenderNotices(converted.report);
     built = await buildWorld({ name: model.name, bytes: model.bytes, files: sidecars, converted }, { toolVersion: 'webverse', title, forceMaterialDefaults: true, ...(await newWorldRoom()) });
   } catch (err) {
     return failed(`Could not open ${model.name}`, [err instanceof Error ? err.message : String(err), ...result.output.split('\n').slice(-4)]);
@@ -282,10 +311,11 @@ async function convertBlend(
     watch?.({ stage: 'staging' });
     const { staged, files: stagedFiles } = await stageBuilt(doc, built);
     const server = await ensureImportServer(win);
-    await stashOpenedWorld(server.store, server.scopeUrl, { documentUrl: staged.documentUrl, title: built.title, modelName: model.name, lines: summarizeImport(built), files: stagedFiles });
+    await stashOpenedWorld(server.store, server.scopeUrl, { documentUrl: staged.documentUrl, title: built.title, modelName: model.name, lines: [...summarizeImport(built), ...notices], files: stagedFiles });
   } catch (err) {
     return failed(`Could not open ${model.name}`, [err instanceof Error ? err.message : String(err)]);
   }
+  found?.(notices);
   // The window that opened this one shows the world; this one says it is ready (blendWindow.ts).
   if (leave !== null) return true;
   say(['Converted. Opening the world.']);

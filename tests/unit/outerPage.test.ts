@@ -31,11 +31,11 @@ const frameOriginOf = (_worldUrl: string): string => {
  * `spare`: whether the page keeps a spare StraightFour; `migrate`: whether it moves old saved values from
  * StraightFour's address. Each is off unless a test is of it.
  */
-function mount(o: { hash?: string; framesDomain?: string | null; spare?: boolean; migrate?: boolean } = {}): OuterPage {
+function mount(o: { hash?: string; framesDomain?: string | null; spare?: boolean; migrate?: boolean; touch?: boolean; search?: string } = {}): OuterPage {
   document.head.innerHTML = o.framesDomain === null ? '' : `<meta name="${FRAMES_DOMAIN_META}" content="${o.framesDomain ?? 'frames.example'}">`;
   document.body.innerHTML = '';
-  window.history.replaceState(null, '', window.location.pathname + (o.hash ?? ''));
-  page = mountOuterPage(window, document, { activation: () => activation, now: () => clock, spare: o.spare ?? false, migrate: o.migrate ?? false });
+  window.history.replaceState(null, '', window.location.pathname + (o.search ?? '') + (o.hash ?? ''));
+  page = mountOuterPage(window, document, { activation: () => activation, now: () => clock, spare: o.spare ?? false, migrate: o.migrate ?? false, ...(o.touch === undefined ? {} : { touch: o.touch }) });
   return page;
 }
 
@@ -555,5 +555,303 @@ describe('a place that never starts', () => {
     post({ type: 'ready', secret: secretOf(new URL(theFrame().src).hash) });
     vi.advanceTimersByTime(60_000);
     expect(document.body.textContent).not.toContain(STRINGS.didNotStart);
+  });
+});
+
+describe('a world drawn with WebGPU asks to be made again for VR', () => {
+  const vrWord = (frame: HTMLIFrameElement): string | null => new URL(frame.src).searchParams.get('vr');
+  const said = (): string => document.body.textContent ?? '';
+
+  it('makes a fresh StraightFour for the same place, in the engine VR presents in, and the place is not closed', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'status', state: 'entered', url: WORLD, vr: true });
+    const first = theFrame();
+    expect(vrWord(first)).toBeNull();
+    say({ type: 'again', vr: true });
+    const again = theFrame();
+    expect(again).not.toBe(first);
+    expect(vrWord(again)).toBe('again');
+    expect(worldIn(again)).toBe(WORLD);
+    expect(secretOf(new URL(again.src).hash)).not.toBe(secretOf(new URL(first.src).hash));
+    expect(again.getAttribute('sandbox')).toBe(WORLD_FRAME_SANDBOX);
+    expect(again.getAttribute('allow')).toBe(FRAME_ALLOW);
+    expect(document.body.getAttribute('data-outer-state')).toBe('loading');
+    expect(said()).not.toContain(STRINGS.flooded);
+    // The page's own address is the place's, as before: nothing of VR is written there.
+    expect(parseWorldUrlHash(window.location.hash)).toBe(WORLD);
+    expect(window.location.search).toBe('');
+  });
+
+  it('asked again by the StraightFour it made for VR, makes no other', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'status', state: 'entered', url: WORLD, vr: true });
+    say({ type: 'again', vr: true });
+    const again = theFrame();
+    say({ type: 'status', state: 'entered', url: WORLD, vr: true });
+    say({ type: 'again', vr: true });
+    expect(theFrame()).toBe(again);
+    expect(said()).not.toContain(STRINGS.flooded);
+  });
+
+  it('is not heard from a place that is still loading, nor from any window but the frame', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    const first = theFrame();
+    say({ type: 'again', vr: true });
+    expect(theFrame()).toBe(first);
+    say({ type: 'status', state: 'entered', url: WORLD, vr: true });
+    say({ type: 'again', vr: true }, { source: window });
+    expect(theFrame()).toBe(first);
+  });
+
+  it('the places opened after are made in that engine too, so each door does not ask again', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'status', state: 'entered', url: WORLD, vr: true });
+    say({ type: 'again', vr: true });
+    (byId('outer-address') as HTMLInputElement).value = OTHER;
+    byId('outer-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    const next = theFrame();
+    expect(worldIn(next)).toBe(OTHER);
+    expect(vrWord(next)).toBe('again');
+  });
+
+  it('a spare made before is let go, and the next spare is made in that engine', () => {
+    mount({ hash: formatWorldUrlHash(WORLD), spare: true });
+    const spares = (): HTMLIFrameElement[] => [...document.querySelectorAll<HTMLIFrameElement>('iframe[data-spare]')];
+    say({ type: 'status', state: 'entered', url: WORLD, vr: true });
+    const before = spares()[0]!;
+    expect(vrWord(before)).toBeNull();
+    say({ type: 'again', vr: true });
+    expect(spares()).not.toContain(before);
+    const shown = theFrameOf([...document.querySelectorAll<HTMLIFrameElement>('iframe:not([data-spare])')]);
+    expect(vrWord(shown)).toBe('again');
+    // The frame is the one whose messages are heard now.
+    window.dispatchEvent(new MessageEvent('message', { data: frameMessage({ type: 'status', state: 'entered', url: WORLD, vr: true }), origin: 'null', source: shown.contentWindow }));
+    expect(spares()).toHaveLength(1);
+    expect(vrWord(spares()[0]!)).toBe('again');
+  });
+});
+
+describe('a world asks to be made again: its picture stopped, or its controls changed', () => {
+  it('makes a fresh StraightFour for the same place, in the same engine, and the place is not closed', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'status', state: 'entered', url: WORLD });
+    const first = theFrame();
+    say({ type: 'again' });
+    const again = theFrame();
+    expect(again).not.toBe(first);
+    expect(worldIn(again)).toBe(WORLD);
+    expect(new URL(again.src).searchParams.get('vr')).toBeNull();
+    expect(secretOf(new URL(again.src).hash)).not.toBe(secretOf(new URL(first.src).hash));
+    expect(document.body.getAttribute('data-outer-state')).toBe('loading');
+    expect(document.body.textContent).not.toContain(STRINGS.flooded);
+    // And again, if the visitor asks again: this is not once only.
+    say({ type: 'again' });
+    expect(theFrame()).not.toBe(again);
+  });
+
+  it('is heard from a place that never got in: a picture can stop before there is a place', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    const first = theFrame();
+    say({ type: 'again' });
+    expect(theFrame()).not.toBe(first);
+    expect(worldIn(theFrame())).toBe(WORLD);
+  });
+
+  it('is not heard from any window but the frame', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    const first = theFrame();
+    say({ type: 'again' }, { source: window });
+    expect(theFrame()).toBe(first);
+  });
+
+  it('no more often than fresh places may be made: past that the place in front stays, and the visitor is told', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    for (let i = 0; i < FRESH_PER_MINUTE; i += 1) {
+      clock += 1100;
+      say({ type: 'again' });
+    }
+    const last = theFrame();
+    clock += 1100;
+    say({ type: 'again' });
+    expect(theFrame()).toBe(last);
+    expect(document.body.textContent).toContain(STRINGS.tooManyPlaces);
+  });
+});
+
+describe('why a hosted world must ask, and never load itself again', () => {
+  it('a StraightFour that loads itself again is not the one WebVerse started: the place is closed, in these words', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    const frame = theFrame();
+    frame.dispatchEvent(new Event('load'));
+    post(frameMessage({ type: 'status', state: 'entered', url: WORLD, vr: true }));
+    // What `location.replace` in the frame does: the same element loads a second document.
+    frame.dispatchEvent(new Event('load'));
+    expect(frames()).toHaveLength(0);
+    expect(document.body.textContent).toContain(STRINGS.flooded);
+  });
+});
+
+describe('a world whose start failed on WebGPU asks to be made again in WebGL2', () => {
+  const engineWord = (frame: HTMLIFrameElement): string | null => new URL(frame.src).searchParams.get('engine');
+
+  it('makes a fresh StraightFour for the same place with the word for that engine, before the place was ever entered', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    const first = theFrame();
+    expect(engineWord(first)).toBeNull();
+    say({ type: 'again', webgl2: true });
+    const again = theFrame();
+    expect(again).not.toBe(first);
+    expect(engineWord(again)).toBe('webgl2');
+    expect(worldIn(again)).toBe(WORLD);
+    expect(document.body.textContent).not.toContain(STRINGS.flooded);
+  });
+
+  it('once: the one it made is in that engine already, and the places opened after are too', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'again', webgl2: true });
+    const again = theFrame();
+    say({ type: 'again', webgl2: true });
+    expect(theFrame()).toBe(again);
+    (byId('outer-address') as HTMLInputElement).value = OTHER;
+    byId('outer-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    expect(engineWord(theFrame())).toBe('webgl2');
+    // Made again for any other reason, it keeps the engine.
+    say({ type: 'again' });
+    expect(engineWord(theFrame())).toBe('webgl2');
+  });
+});
+
+describe('a small device is not asked to keep a second StraightFour', () => {
+  const spares = (): HTMLIFrameElement[] => [...document.querySelectorAll<HTMLIFrameElement>('iframe[data-spare]')];
+  const withMemory = (gb: number | undefined, run: () => void): void => {
+    const had = Object.getOwnPropertyDescriptor(window.navigator, 'deviceMemory');
+    Object.defineProperty(window.navigator, 'deviceMemory', { value: gb, configurable: true });
+    try {
+      run();
+    } finally {
+      if (had) Object.defineProperty(window.navigator, 'deviceMemory', had);
+      else Reflect.deleteProperty(window.navigator, 'deviceMemory');
+    }
+  };
+
+  it('a phone or a tablet makes no spare: the next door waits for its own StraightFour', () => {
+    withMemory(8, () => {
+      mount({ hash: formatWorldUrlHash(WORLD), spare: true, touch: true });
+      say({ type: 'status', state: 'entered', url: WORLD });
+      expect(spares()).toHaveLength(0);
+    });
+  });
+
+  it('nor does a device the browser says has 4 GB or less', () => {
+    for (const gb of [2, 4]) {
+      withMemory(gb, () => {
+        mount({ hash: formatWorldUrlHash(WORLD), spare: true, touch: false });
+        say({ type: 'status', state: 'entered', url: WORLD });
+        expect(spares(), `${gb} GB`).toHaveLength(0);
+      });
+      page?.dispose();
+      page = undefined;
+    }
+  });
+
+  it('a computer with more, or a browser that does not say, keeps one as before', () => {
+    for (const gb of [8, undefined]) {
+      withMemory(gb, () => {
+        mount({ hash: formatWorldUrlHash(WORLD), spare: true, touch: false });
+        say({ type: 'status', state: 'entered', url: WORLD });
+        expect(spares(), `${gb} GB`).toHaveLength(1);
+      });
+      page?.dispose();
+      page = undefined;
+    }
+  });
+});
+
+describe('a tier named in the page’s own address', () => {
+  it('is handed to every StraightFour it makes, so a tier can be measured under WebVerse as on its own', () => {
+    mount({ search: '?quality=low', hash: formatWorldUrlHash(WORLD) });
+    expect(new URL(theFrame().src).searchParams.get('quality')).toBe('low');
+    expect(worldIn(theFrame())).toBe(WORLD);
+    (byId('outer-address') as HTMLInputElement).value = OTHER;
+    byId('outer-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    expect(new URL(theFrame().src).searchParams.get('quality')).toBe('low');
+  });
+
+  it('anything that is not one of the four tiers is handed to nobody', () => {
+    for (const search of ['?quality=auto', '?quality=%22%3E%3Cscript%3E', '?quality=']) {
+      mount({ search, hash: formatWorldUrlHash(WORLD) });
+      expect(new URL(theFrame().src).searchParams.get('quality'), search).toBeNull();
+      page?.dispose();
+      page = undefined;
+    }
+    window.history.replaceState(null, '', window.location.pathname);
+  });
+
+  it('rides with the word for VR when both are there', () => {
+    mount({ search: '?quality=low', hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'status', state: 'entered', url: WORLD, vr: true });
+    say({ type: 'again', vr: true });
+    const params = new URL(theFrame().src).searchParams;
+    expect(params.get('quality')).toBe('low');
+    expect(params.get('vr')).toBe('again');
+    window.history.replaceState(null, '', window.location.pathname);
+  });
+});
+
+describe('the bar drawn in a headset: a press there is a press here', () => {
+  it('Reload makes the place again, as the bar\'s own button does', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'status', state: 'entered', url: WORLD });
+    const first = theFrame();
+    say({ type: 'bar', action: 'reload' });
+    expect(theFrame()).not.toBe(first);
+    expect(worldIn(theFrame())).toBe(WORLD);
+  });
+
+  it('Back and Forward step through the places as the bar\'s own buttons do, and only where there is somewhere to go', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'status', state: 'entered', url: WORLD });
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    const forward = vi.spyOn(window.history, 'forward').mockImplementation(() => undefined);
+    try {
+      // Nowhere to go back to yet.
+      say({ type: 'bar', action: 'back' });
+      say({ type: 'bar', action: 'forward' });
+      expect(back).not.toHaveBeenCalled();
+      expect(forward).not.toHaveBeenCalled();
+      (byId('outer-address') as HTMLInputElement).value = OTHER;
+      byId('outer-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      say({ type: 'status', state: 'entered', url: OTHER });
+      say({ type: 'bar', action: 'back' });
+      expect(back).toHaveBeenCalledTimes(1);
+    } finally {
+      back.mockRestore();
+      forward.mockRestore();
+    }
+  });
+
+  it('Home base goes home as the bar\'s own button does', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'status', state: 'entered', url: WORLD });
+    const before = theFrame();
+    byId('outer-home').click();
+    const byButton = frames().length === 0 ? null : worldIn(theFrame());
+    page?.dispose();
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'status', state: 'entered', url: WORLD });
+    say({ type: 'bar', action: 'home' });
+    const byPanel = frames().length === 0 ? null : worldIn(theFrame());
+    expect(byPanel).toBe(byButton);
+    expect(before).toBeDefined();
+  });
+
+  it('is heard only from the place the visitor is in: not before it is entered, and not from another window', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    const first = theFrame();
+    say({ type: 'bar', action: 'reload' });
+    expect(theFrame()).toBe(first);
+    say({ type: 'status', state: 'entered', url: WORLD });
+    say({ type: 'bar', action: 'reload' }, { source: window });
+    expect(theFrame()).toBe(first);
   });
 });

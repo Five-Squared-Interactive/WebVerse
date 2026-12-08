@@ -18,6 +18,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
 import { createFirstPersonController, EYE_HEIGHT_M } from '../../src/controller/firstPersonController';
 import { createWorldSession, type ActiveView } from '../../src/scene/worldSession';
+import { createScriptInputDispatcher } from '../../src/input/scriptInputDispatcher';
 import type { LocomotionInputSource } from '../../src/input/desktopInput';
 import { parseWorld40Xml } from '../../src/veml/parse40';
 
@@ -132,5 +133,39 @@ describe('a press through the session (test 3)', () => {
     await settle();
     view.controller.tick(1 / 60);
     expect(view.controller.feetPosition().y + EYE_HEIGHT_M).toBeCloseTo(1.2, 2);
+  });
+});
+
+describe('a trigger pulled in a headset at a car', () => {
+  it('gets in, and another pulled at nothing gets out', async () => {
+    vi.stubGlobal('fetch', serve(world(true, true)));
+    const s = session([]);
+    await s.loadWorld(URL_);
+    await settle();
+    const canvas = { clientWidth: 800, clientHeight: 600, addEventListener: () => undefined, removeEventListener: () => undefined };
+    const d = createScriptInputDispatcher({
+      getWorldInputEvents: () => [],
+      getWorldToken: () => 'w',
+      dispatch: () => undefined,
+      isPointerLocked: () => false,
+      pickEntityAt: () => null,
+      canvas: canvas as never,
+      log: () => undefined,
+      onCoreInput: (input, data, meta) => s.coreInput(input, data, meta),
+    });
+    const still = { leftStick: { x: 0, y: 0 }, rightStick: { x: 0, y: 0 }, grip: false };
+    d.onXrInput({ ...still, trigger: true, entity: 'car-body' });
+    d.drain();
+    await settle();
+    const view = s.active();
+    view.controller.tick(1 / 60);
+    expect(view.controller.feetPosition().y + EYE_HEIGHT_M).toBeCloseTo(1.2, 2);
+    d.onXrInput({ ...still, trigger: false });
+    d.onXrInput({ ...still, trigger: true, entity: null });
+    d.drain();
+    await settle();
+    view.controller.tick(1 / 60);
+    expect(Math.abs(view.controller.feetPosition().x)).toBeGreaterThan(1);
+    s.dispose();
   });
 });

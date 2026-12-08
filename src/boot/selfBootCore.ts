@@ -45,7 +45,6 @@ import { installTextureBudget, memoryProfile } from '../engine/textureBudget';
 import { knownOwnCard } from '../settings/quality';
 import { qualityProfile, readDeviceFacts, temporalOf } from '../settings/quality';
 import { createAdaptiveQuality, logJudgements } from '../settings/adaptiveQuality';
-import { showQualityNote } from '../settings/qualityNote';
 import { createTestScene } from '../scene/testScene';
 import { createDesktopInput, type LocomotionInputSource } from '../input/desktopInput';
 import { detectTouchPrimary } from '../input/deviceDetection';
@@ -448,6 +447,7 @@ export async function runSelfBoot(
         walkableMeshes: () => sessionRef!.walkableMeshes(),
         pickEntityAlongRay: (ray) => sessionRef!.pickEntityAlongRay(ray as Ray),
         dispatchEntityClick: (id) => sessionRef!.dispatchEntityClick(id),
+        pressDoesSomething: (id) => sessionRef!.pressDoesSomething(id),
       },
       feet: () => {
         const f = sessionRef!.active().controller.feetPosition();
@@ -462,6 +462,18 @@ export async function runSelfBoot(
       navigate: (href) => void controllerRef?.navigate(href).catch(() => {}),
       onXrInput: (frame) => inputDispatcherRef?.onXrInput(frame),
       createPointerAffordance: (scene) => createVrPointerAffordance(scene as Scene),
+      // The bar, for a visitor in a headset. This page is the world's own, with no page around it: its history is
+      // the browser's, and there is no home base to go to.
+      bar: {
+        home: false,
+        title: () => win.document.title || 'This place',
+        address: () => `${win.location.host}${win.location.pathname}`,
+        act: (action) => {
+          if (action === 'back') win.history.back();
+          else if (action === 'forward') win.history.forward();
+          else if (action === 'reload') win.location.reload();
+        },
+      },
       // The messages in the headset: the people panel's lines.
       messagesHud: { lines: () => people.shownLines(), create: (scene) => createVrMessagesHud(scene as Scene) },
       // On WebGPU the press loads this page again in WebGL2 (src/xr/vrReload.ts), loaded only then.
@@ -614,7 +626,9 @@ export async function runSelfBoot(
       try {
         applyRenderScale();
         session.qualityChanged();
-        showQualityNote(win.document, adaptive.tier(), step);
+        // The line that tells the visitor is fetched when Auto first steps, which on most devices is never.
+        const tier = adaptive.tier();
+        void import('../settings/qualityNote').then((m) => m.showQualityNote(win.document, tier, step)).catch(() => undefined);
       } catch (err) {
         console.warn('[webverse] quality: a step could not be applied in full', err);
       }

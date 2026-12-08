@@ -197,6 +197,8 @@ export const DEFAULT_MESSAGES_SETTINGS: ShellMessagesSettings = {
     reconnecting: 'connection lost — reconnecting ({attempt})',
     back: 'connection restored',
     refused: 'the room refused: {code}',
+    full: 'this place is full right now — you are here on your own, and will be let in when there is room',
+    room: 'there is room now — you are with the others',
     ended: 'session ended ({reason})',
     unreachable: 'could not reach the other visitors from this network',
     world: '{text}',

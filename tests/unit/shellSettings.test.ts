@@ -419,7 +419,7 @@ describe('7 - messages settings (#319): easy defaults, always customizable', () 
     expect(['bottom-left', 'bottom-right', 'top-left', 'top-right']).toContain(m.corner);
     expect(m.maxLines).toBeGreaterThan(0);
     expect(m.fadeMs).toBeGreaterThanOrEqual(0);
-    for (const kind of ['entered', 'load-failed', 'joined', 'left', 'chat', 'reconnecting', 'back', 'refused', 'ended', 'world']) {
+    for (const kind of ['entered', 'load-failed', 'joined', 'left', 'chat', 'reconnecting', 'back', 'refused', 'full', 'room', 'ended', 'world']) {
       expect(m.templates[kind], kind).toEqual(expect.any(String));
     }
   });

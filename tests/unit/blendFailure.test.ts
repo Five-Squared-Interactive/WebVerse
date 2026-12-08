@@ -2,16 +2,25 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * What the card says when Blender does not finish a file. Blender stopping itself (an abort inside its own
- * code) is nothing the visitor can act on line by line: the card says in a sentence that the Blender in the
- * browser could not do this file and where to take it, and the detail goes to whoever keeps the account. An error
- * the export script reports is still shown as it came.
+ * What the card says when Blender does not finish a file. Neither Blender
+ * stopping itself (an abort inside its own code) nor the export script ending
+ * in a Python error is anything a visitor can act on line by line: the card
+ * says in a sentence what happened and where to take the file. What Blender
+ * said is kept folded under "Details", and for whoever keeps the account.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { CONVERT_ELSEWHERE, blenderFailure } from '../../src/import/blendFailure';
 
 const OUTPUT = ['one', 'two', 'three', 'four', 'five', 'six', 'seven: the last thing Blender said'].join('\n');
+
+const TRACEBACK = [
+  'Traceback (most recent call last):',
+  '  File "/job/main.py", line 3, in <module>',
+  '  File "/in/blend_export.py", line 1553, in <module>',
+  '    bpy.ops.export_scene.gltf(',
+  "KeyError: 'material_identifiers'",
+];
 
 describe('when Blender stops itself', () => {
   for (const message of [
@@ -22,13 +31,14 @@ describe('when Blender stops itself', () => {
     'Aborted(native code called abort())',
   ]) {
     it(`"${message}" is said in a plain sentence, with where to convert the file instead`, () => {
-      const { lines, why } = blenderFailure(message, OUTPUT);
-      expect(lines).toEqual(['Blender stopped partway through this file. The Blender that runs in the browser cannot do everything Blender on a computer can.', CONVERT_ELSEWHERE]);
+      const { lines, details, why } = blenderFailure(message, OUTPUT);
+      expect(lines).toEqual(['The converter stopped partway through this file. It cannot do everything Blender on a computer can.', CONVERT_ELSEWHERE]);
       expect(lines.join(' ')).not.toMatch(/abort|RuntimeError|OOM|unreachable/);
       // The account keeps what happened: the message and the last lines Blender said.
       expect(why).toContain(message);
       expect(why).toContain('seven: the last thing Blender said');
       expect(why).not.toContain('one');
+      expect(details[0]).toBe(message);
     });
   }
 
@@ -37,22 +47,43 @@ describe('when Blender stops itself', () => {
   });
 });
 
-describe('when the export script reports an error', () => {
-  it('the card shows the error and the last lines, as it did', () => {
-    const { lines, why } = blenderFailure("KeyError: 'Base Color'", OUTPUT);
-    expect(lines).toEqual(["KeyError: 'Base Color'", 'two', 'three', 'four', 'five', 'six', 'seven: the last thing Blender said']);
-    expect(why).toBe(lines.join(' '));
+describe('when the export script ends in a Python error', () => {
+  const { lines, details, why } = blenderFailure("KeyError: 'material_identifiers'", ['Info: read the file', ...TRACEBACK].join('\n'));
+
+  it('the card says so in a plain sentence, with where to convert the file instead', () => {
+    expect(lines).toEqual(['Something in this file is not handled here yet, so it could not be converted.', CONVERT_ELSEWHERE]);
   });
 
-  it('with no output, only the error', () => {
-    expect(blenderFailure('Blender worker failed', undefined).lines).toEqual(['Blender worker failed']);
+  it('no line of the card is a line of the traceback, or the error', () => {
+    expect(lines.join('\n')).not.toMatch(/Traceback|KeyError|File "|line \d+|blend_export/);
+  });
+
+  it('the error and the traceback are kept for behind "Details", and for the account', () => {
+    expect(details).toEqual(["KeyError: 'material_identifiers'", 'Info: read the file', ...TRACEBACK]);
+    expect(why).toContain("KeyError: 'material_identifiers'");
+    expect(why).toContain('blend_export.py", line 1553');
+  });
+
+  it('a long output is kept by its last lines only', () => {
+    const long = Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n');
+    const kept = blenderFailure('ValueError: nope', long).details;
+    expect(kept).toHaveLength(15);
+    expect(kept.at(-1)).toBe('line 199');
+  });
+
+  it('with no output, the card still says it plainly and the message is kept', () => {
+    const none = blenderFailure('Blender worker failed', undefined);
+    expect(none.lines).toEqual(['Something in this file is not handled here yet, so it could not be converted.', CONVERT_ELSEWHERE]);
+    expect(none.details).toEqual(['Blender worker failed']);
+    expect(none.why).toBe('Blender worker failed');
   });
 });
 
 describe('the page converting a file', () => {
-  it('words a failed run this way, and keeps the detail for the account', () => {
+  it('words a failed run this way, folds what Blender said away, and keeps the detail for the account', () => {
     const source = readFileSync(new URL('../../src/import/blendImport.ts', import.meta.url), 'utf8');
-    expect(source).toContain('const { lines, why } = blenderFailure(e.message, e.output);');
-    expect(source).toContain('return failed(`Blender could not convert ${model.name}`, lines, why);');
+    expect(source).toContain('const { lines, why, details } = blenderFailure(e.message, e.output);');
+    expect(source).toContain('return failed(`The converter could not convert ${model.name}`, lines, why, details);');
+    expect(source).toContain("showStage(doc, 'failed', heading, lines, [done], undefined, details);");
   });
 });

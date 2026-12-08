@@ -149,7 +149,8 @@ describe('parity with the 3.x XML parser (test 5)', () => {
       ),
     );
     expect(fromHtml.document.metadata).toEqual(fromXml3.document.metadata);
-    expect(fromHtml.document.metadata.controlFlags).toEqual({ turnLocomotion: 'snap', joystickMotion: true });
+    // What the document leaves unsaid is 3.0's default, written in by both readers: no ray on the left hand.
+    expect(fromHtml.document.metadata.controlFlags).toEqual({ turnLocomotion: 'snap', joystickMotion: true, leftVrPointer: 'none' });
   });
 
   it('the world title may come from the veml-title child when the root has no title attribute', () => {

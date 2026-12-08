@@ -167,7 +167,7 @@ type QueuedEvent =
   | { readonly t: 'look'; readonly end: boolean; readonly x: number; readonly y: number }
   // XR trigger/grip → the pointer names `left`/`right` (enriched
   // `{x,y,button,entity}`, entity = null in VR — no controller-ray pick here).
-  | { readonly t: 'xrbutton'; readonly down: boolean; readonly name: 'left' | 'right' };
+  | { readonly t: 'xrbutton'; readonly down: boolean; readonly name: 'left' | 'right'; readonly entity: string | null };
 
 /**
  * A queued event PLUS the active-world token captured at ENQUEUE time. The
@@ -263,12 +263,12 @@ export function createScriptInputDispatcher(
     // Trigger/grip: rising edge → `left`/`right`, falling edge → `endleft`/`endright`.
     const trig = frame.trigger === true;
     if (trig !== xrTrigger) {
-      enqueue({ t: 'xrbutton', down: trig, name: 'left' });
+      enqueue({ t: 'xrbutton', down: trig, name: 'left', entity: frame.entity ?? null });
       xrTrigger = trig;
     }
     const grip = frame.grip === true;
     if (grip !== xrGrip) {
-      enqueue({ t: 'xrbutton', down: grip, name: 'right' });
+      enqueue({ t: 'xrbutton', down: grip, name: 'right', entity: frame.entity ?? null });
       xrGrip = grip;
     }
   };
@@ -382,10 +382,12 @@ export function createScriptInputDispatcher(
       const x = deps.canvas.clientWidth / 2;
       const y = deps.canvas.clientHeight / 2;
       const button = ev.name === 'left' ? 0 : 2;
-      const payload = JSON.stringify({ x, y, button, entity: null });
+      // What the hand pointed at when it pressed rides with the press, as what is under a pointer does. Its own
+      // on-click is the headset pointer's to fire, so it is not fired here.
+      const payload = JSON.stringify({ x, y, button, entity: ev.entity });
       fire(ev.down ? ev.name : (('end' + ev.name) as string), payload);
       // Trigger is the primary activation (`interact`), grip the secondary (`use`).
-      if (ev.down) deps.onCoreInput?.(button === 0 ? 'interact' : 'use', { x, y, button, entity: null }, { pointerFree: false });
+      if (ev.down) deps.onCoreInput?.(button === 0 ? 'interact' : 'use', { x, y, button, entity: ev.entity }, { pointerFree: false });
       return;
     }
     // pointer: the ENRICHED payload {x,y,button,entity}.

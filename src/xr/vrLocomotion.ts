@@ -17,7 +17,8 @@
  *   the XR Interaction Toolkit's `SnapTurnProvider` / `ContinuousTurnProvider`;
  *   both are implemented natively here, since no such toolkit exists in a
  *   browser.
- * - `joystick-motion` boolean, with the comfort default OFF.
+ * - `joystick-motion` boolean, ON unless the world says otherwise: a world that
+ *   says nothing is one a visitor can walk in (the client-hints profile, `hints:vr`).
  *
  * Naming: neutral/veml — `vrLocomotion`, no `webverse`-branded
  * construct an author or another runtime implementer would touch.
@@ -57,7 +58,7 @@ function finiteOrZero(v: number): number {
  * defaults. `turnLocomotion` is lowercased + quote-stripped, so `"Smooth"` and
  * `smooth` agree; an ABSENT or UNKNOWN value defaults to `snap` (the
  * comfort-safe baseline — an unknown value never crashes). `joystickMotion`
- * defaults to `false`.
+ * is on unless the world says `false`.
  */
 export function resolveVrLocomotionConfig(controlFlags?: {
   turnLocomotion?: string;
@@ -71,7 +72,7 @@ export function resolveVrLocomotionConfig(controlFlags?: {
   if (raw === 'smooth') turn = 'smooth';
   else if (raw === 'none') turn = 'none';
   else turn = 'snap'; // 'snap' + absent + unknown → snap (comfort default)
-  return { turn, joystickMotion: controlFlags?.joystickMotion === true };
+  return { turn, joystickMotion: controlFlags?.joystickMotion !== false };
 }
 
 /**

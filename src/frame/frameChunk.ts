@@ -82,6 +82,11 @@ export interface WorldFrame {
   onLifecycle(event: WorldLifecycleEvent, documentUrl: string | null): void;
   /** Tell the page around the frame where the visitor is in the world: the part of its address after `#`. */
   onPlace(fragment: string): void;
+  /**
+   * A press on the bar as it is drawn in a headset, where the page's own bar cannot be seen: the page around the
+   * frame does what its own button does.
+   */
+  onBar(action: 'back' | 'forward' | 'reload' | 'home'): void;
 }
 
 /**
@@ -184,6 +189,10 @@ export function startWorldFrame(win: FrameWindow, vrSupported: () => Promise<boo
 
     onPlace(fragment) {
       if (isPlace(fragment)) tell({ type: 'place', fragment });
+    },
+
+    onBar(action) {
+      tell({ type: 'bar', action });
     },
   };
 }

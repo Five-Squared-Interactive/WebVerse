@@ -51,6 +51,11 @@ import {
 } from '../interaction/portalPicker';
 import type { ImmersiveSessionController, XrInputFrame, XrSessionOptions, XrVec3 } from './xrTypes';
 import { wireImmersiveSession, type XrHelperLike } from './immersiveSession';
+import { poseInScene } from './xrPose';
+import { createVrPanel, panelCalled, type VrPanel } from './vrPanelController';
+import { createControllerModels } from './vrControllerModels';
+import { loadControllerModel } from './vrControllerLoader';
+import { createVrPanelSurface, type DrawnVrPanel } from './vrPanelSurface';
 import {
   applyMotionDeadzone,
   createTurnController,
@@ -96,10 +101,13 @@ interface XrGamepadLike {
 }
 interface XrInputSourceLike {
   handedness?: string;
+  /** What the controller is, most particular name first (the WebXR input profiles). */
+  profiles?: readonly string[];
   gamepad?: XrGamepadLike | null;
   // The controller pointing-ray space (per the WebXR spec). Opaque
   // here; passed to `frame.getPose`.
   targetRaySpace?: unknown;
+  gripSpace?: unknown;
 }
 interface XrSessionLike {
   inputSources?: Iterable<XrInputSourceLike>;
@@ -135,7 +143,7 @@ interface XrSessionManagerLike {
  * an empty list when there is no live frame/session (headless / between frames).
  */
 const ZERO_VEC: VrVec3 = { x: 0, y: 0, z: 0 };
-const FORWARD_VEC: VrVec3 = { x: 0, y: 0, z: -1 };
+const FORWARD_VEC: VrVec3 = { x: 0, y: 0, z: 1 };
 function readXrPointerHands(mgr: XrSessionManagerLike | undefined | null): VrPointerHandFrame[] {
   if (!mgr || !mgr.session || !mgr.session.inputSources || !mgr.currentFrame || !mgr.referenceSpace) {
     return [];
@@ -151,33 +159,21 @@ function readXrPointerHands(mgr: XrSessionManagerLike | undefined | null): VrPoi
     // reticle/label when tracking drops), rather than omitting the hand (which
     // would freeze its last visuals in-world).
     const pose = frame.getPose(src.targetRaySpace, refSpace);
-    const pos = pose?.transform?.position;
-    const ori = pose?.transform?.orientation;
-    if (!pos || !ori) {
+    // From the headset's coordinates to the scene's, by the one conversion (xrPose.ts). A pose that is missing
+    // or is not numbers is ABSENT, so no `NaN` ray is ever cast (a `NaN` teleport target would poison the
+    // reference space).
+    const ray = poseInScene(pose?.transform?.position, pose?.transform?.orientation);
+    if (ray === null) {
       out.push({ hand, origin: ZERO_VEC, direction: FORWARD_VEC, trigger: false, present: false });
       continue;
     }
-    const q = new Quaternion(ori.x, ori.y, ori.z, ori.w);
-    const dir = new Vector3(0, 0, -1).applyRotationQuaternion(q).normalize();
-    // A malformed/corrupt pose (non-finite origin or direction) → ABSENT, so no
-    // `NaN` ray is ever cast (defense-in-depth with pickGroundPoint's finite
-    // guard — a `NaN` teleport target would poison the reference space).
-    if (
-      !Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z) ||
-      !Number.isFinite(dir.x) || !Number.isFinite(dir.y) || !Number.isFinite(dir.z)
-    ) {
-      out.push({ hand, origin: ZERO_VEC, direction: FORWARD_VEC, trigger: false, present: false });
-      continue;
-    }
+    // The grip is where the hand holds the controller, which is where its shape is drawn; the ray is from where
+    // it points. A headset that reports no grip has the shape drawn where the ray starts.
+    const held = src.gripSpace ? frame.getPose(src.gripSpace, refSpace) : undefined;
+    const grip = poseInScene(held?.transform?.position, held?.transform?.orientation);
     const buttons = src.gamepad?.buttons ?? [];
     const trigger = buttons.length > 0 && buttons[0]!.pressed === true;
-    out.push({
-      hand,
-      origin: { x: pos.x, y: pos.y, z: pos.z },
-      direction: { x: dir.x, y: dir.y, z: dir.z },
-      trigger,
-      present: true,
-    });
+    out.push({ hand, origin: ray.origin, direction: ray.direction, trigger, present: true, ...(grip ? { grip } : {}), ...(src.profiles ? { profiles: src.profiles } : {}) });
   }
   return out;
 }
@@ -246,7 +242,25 @@ export async function createImmersiveSession(
   // `pickGroundPoint` sibling + the navigate/teleport seams — no forked
   // raycaster, no second nav path.
   const pointerConfig = resolveVrPointerConfig(options.getControlFlags?.());
-  const affordance = options.createPointerAffordance?.(options.scene) ?? NOOP_AFFORDANCE;
+  const plain = options.createPointerAffordance?.(options.scene) ?? NOOP_AFFORDANCE;
+  // The controller in each hand, as the controller it is (vrControllerModels.ts): its model where there is one
+  // and it has arrived, the plain shape otherwise. Fetched from here on, in a headset, and not before.
+  const controllers = createControllerModels({ load: (url, hand) => loadControllerModel(url, hand, options.scene as Scene) });
+  /** What each hand reported this frame: what its controller is, and where it is held. */
+  const held: Partial<Record<'left' | 'right', VrPointerHandFrame>> = {};
+  const affordance: VrPointerAffordanceLike = {
+    ...plain,
+    showHand(hand, origin, direction): void {
+      const h = held[hand];
+      const grip = h?.grip?.rotation ? { origin: h.grip.origin, rotation: h.grip.rotation } : undefined;
+      if (controllers.show(hand, h?.profiles, grip)) plain.hideHand?.(hand);
+      else plain.showHand?.(hand, origin, direction);
+    },
+    hideHand(hand): void {
+      controllers.hide(hand);
+      plain.hideHand?.(hand);
+    },
+  };
   // Teleport — move the desktop controller/rig feet to the ground point,
   // then re-base the XR camera by the collision-resolved feet DELTA (the same
   // rig↔feetPosition idiom as locomotion) so the headset jumps there and flat-screen exit
@@ -285,11 +299,25 @@ export async function createImmersiveSession(
     // A button under the ray: the desktop pick and the desktop click handler.
     pickEntity: (ray): string | null => options.pickEntityAlongRay?.(ray) ?? null,
     clickEntity: (id): void => options.clickEntity?.(id),
+    ...(options.canActOn ? { canActOn: (id: string): boolean => options.canActOn!(id) } : {}),
     teleport,
     affordance,
     reachPortalM: PORTAL_MAX_REACH_M,
     reachTeleportM: TELEPORT_MAX_REACH_M,
   });
+
+  // The bar in the headset: drawn here, its presses the page's to act on (leaving VR is this session's own).
+  const NO_HANDS: ReadonlySet<'left' | 'right'> = new Set();
+  let panelSurface: DrawnVrPanel | undefined;
+  let panel: VrPanel | undefined;
+  if (options.bar) {
+    const bar = options.bar;
+    // Its picture is painted here; the plane that wears it is made by the pointer's visuals, which the page
+    // hands in, so this chunk itself touches no material. A page whose visuals make no pictures has no panel.
+    const picture = affordance.picture?.bind(affordance);
+    if (picture) panelSurface = createVrPanelSurface(picture);
+    if (panelSurface) panel = createVrPanel({ surface: panelSurface, home: bar.home, title: () => bar.title(), address: () => bar.address(), bar: (action) => bar.act(action), leave: () => void controller.exit().catch(() => undefined) });
+  }
 
   const driveLocomotion = (dtMs: number): void => {
     const camera = helper.camera as WebXRCamera;
@@ -342,21 +370,37 @@ export async function createImmersiveSession(
       }
     }
 
-    // ROUTE — forward the frame to the runtime's existing inputevent
-    // dispatcher names (thumbstick→move, trigger→left, grip→right) via the SAME
-    // host-pump→tick-drain path (NO second dispatch path).
-    options.onXrInput?.(frame);
-
-    // POINTER — per-hand `ui`/`teleport` pointing (independent of +
-    // additive to the ROUTE inputevent names, like a desktop click activates a
-    // portal AND fires a script pointer handler). Read the per-hand controller
-    // poses + triggers off the raw XR frame and dispatch by each hand's mode.
+    // Each hand's pose and trigger, off the raw XR frame.
     const hands = readXrPointerHands(
       helper.sessionManager as XrSessionManagerLike | undefined,
     );
+    // The bar, when the visitor has called it up: a hand whose ray is on it presses it, and pulls no trigger on
+    // the world behind it.
+    const forward = camera.getForwardRay(1).direction;
+    const eye = camera.globalPosition;
+    const onPanel: ReadonlySet<'left' | 'right'> = panel
+      ? panel.update({
+          menu: panelCalled((helper.sessionManager?.session as XrSessionLike | undefined)?.inputSources),
+          head: { origin: { x: eye.x, y: eye.y, z: eye.z }, direction: { x: forward.x, y: forward.y, z: forward.z } },
+          hands,
+        })
+      : NO_HANDS;
+    // POINTER — per-hand `ui`/`teleport` pointing (independent of +
+    // additive to the ROUTE inputevent names, like a desktop click activates a
+    // portal AND fires a script pointer handler), dispatched by each hand's mode.
     // Always drive the pointer (an empty list is a no-op) so a hand that drops
     // to `present:false` this frame gets its affordance cleared, not frozen.
-    vrPointer.update(hands);
+    held.left = undefined;
+    held.right = undefined;
+    for (const h of hands) held[h.hand] = h;
+    vrPointer.update(hands.map((h) => (onPanel.has(h.hand) ? { ...h, trigger: false, onPanel: true } : h)));
+
+    // ROUTE — forward the frame to the runtime's existing inputevent
+    // dispatcher names (thumbstick→move, trigger→left, grip→right) via the SAME
+    // host-pump→tick-drain path (NO second dispatch path), with what the
+    // pointing hand is on, which the pointer has just found: a trigger is a
+    // press on it, as a click is. A hand on the bar's panel is on nothing.
+    options.onXrInput?.({ ...frame, entity: vrPointer.aimed() });
   };
 
   const controller = wireImmersiveSession(
@@ -374,7 +418,10 @@ export async function createImmersiveSession(
     ...controller,
     dispose(): void {
       baseDispose();
+      panel?.close();
+      panelSurface?.dispose();
       vrPointer.clear();
+      controllers.dispose();
       (affordance as { dispose?: () => void }).dispose?.();
     },
   };

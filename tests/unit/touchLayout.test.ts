@@ -134,7 +134,7 @@ describe('a device that switches between touch and a mouse after the page loaded
   it('is offered a reload, by a press of its own, to get the controls it now needs; nothing reloads by itself', () => {
     const { win, flip } = switchingWindow(false);
     const reload = vi.fn();
-    offerReloadOnSwitch(document, { ...win, location: { reload } }, false);
+    offerReloadOnSwitch(document, win, false, reload);
     expect(document.getElementById(SWITCH_LINE_ID)).toBeNull();
     flip(true);
     const line = document.getElementById(SWITCH_LINE_ID)!;
@@ -144,7 +144,7 @@ describe('a device that switches between touch and a mouse after the page loaded
     // Back as it was: nothing to offer.
     expect(document.getElementById(SWITCH_LINE_ID)).toBeNull();
     const fromTouch = switchingWindow(true);
-    offerReloadOnSwitch(document, { ...fromTouch.win, location: { reload } }, true);
+    offerReloadOnSwitch(document, fromTouch.win, true, reload);
     fromTouch.flip(false);
     const button = document.getElementById(SWITCH_LINE_ID)!.querySelector('button')!;
     expect(button.textContent).toBe(SWITCH_WORDS.toMouse);
@@ -155,7 +155,7 @@ describe('a device that switches between touch and a mouse after the page loaded
 
   it('the client\'s page watches from code it loads after it has started, not at first paint', () => {
     const main = readFileSync(join(root, 'src/main.ts'), 'utf8');
-    expect(main).toMatch(/import\('\.\/input\/touchSwitch'\)\.then\(\(m\) => m\.offerReloadOnSwitch\(document, window, touchPrimary\)\)/);
+    expect(main).toMatch(/import\('\.\/input\/touchSwitch'\)\.then\(\(m\) => m\.offerReloadOnSwitch\(document, window, touchPrimary, \(\) => void loadAgain\(\)\)\)/);
     expect(main).not.toMatch(/import \{[^}]*\} from '\.\/input\/touchSwitch'/);
   });
 });

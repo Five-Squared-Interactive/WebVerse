@@ -18,7 +18,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { StandardMaterial } from '../../src/engine/shaderImports';
-import { createWater, type WaterChunkModule } from '../../src/scene/water/water';
+import { BED_BUDGET_MS, createWater, type WaterChunkModule } from '../../src/scene/water/water';
 import type { VemlWaterBlocker, VemlWaterBody } from '../../src/veml/documentModel';
 
 const RGBA = (r: number, g: number, b: number, a = 1) => ({ r, g, b, a });
@@ -235,16 +235,46 @@ describe('the bed under a large body, as the world loads', () => {
     return depth[best]!;
   };
 
+  /**
+   * The water's own clock, counted instead of read off the wall. The water reads the bed column by column and
+   * looks at its clock before each one, stopping for the frame once its budget is spent. Here each look moves the
+   * clock on by COLUMN_MS, so a frame's work is a count of columns: the same on a quiet machine and on one running
+   * other suites beside this one, where a frame that did a millisecond of work can be kept waiting sixty for the
+   * processor. A frame is long when it reads more columns than its budget pays for.
+   */
+  const COLUMN_MS = 0.02;
+  /** The most columns one frame's budget pays for on that clock, and the looks at the clock that go with them. */
+  const FRAME_LOOKS = Math.ceil(BED_BUDGET_MS / COLUMN_MS) + 2;
+  const countedClock = () => {
+    let at = 0;
+    let looks = 0;
+    return {
+      now: (): number => {
+        looks += 1;
+        return (at += COLUMN_MS);
+      },
+      looks: (): number => looks,
+    };
+  };
+  /** One frame of `water` on `clock`: how many times it looked at the clock, which is the columns it read and one. */
+  const frameOn = (water: ReturnType<typeof createWater>, clock: ReturnType<typeof countedClock>): number => {
+    const before = clock.looks();
+    water.tick(1 / 60);
+    return clock.looks() - before;
+  };
+
   it('no frame of the water takes long while hundreds of walkable meshes arrive, and the bed comes right', async () => {
     const { scene, dispose } = makeScene();
     let walkables: AbstractMesh[] = [];
-    const water = createWater(scene, { bodies: [body(SEA)], blockers: [] }, { loader: fakeChunk().loader, walkables: () => walkables });
+    const clock = countedClock();
+    const water = createWater(scene, { bodies: [body(SEA)], blockers: [] }, { loader: fakeChunk().loader, walkables: () => walkables, now: clock.now });
     await water.ready();
     let longest = 0;
+    let reading = 0;
     const tick = (): void => {
-      const t0 = performance.now();
-      water.tick(1 / 60);
-      longest = Math.max(longest, performance.now() - t0);
+      const looks = frameOn(water, clock);
+      longest = Math.max(longest, looks);
+      if (looks > 1) reading += 1;
     };
     // Three hundred blocks across the sea, in batches, a new array each time as the registry hands one out.
     for (let batch = 0; batch < 3; batch++) {
@@ -258,7 +288,9 @@ describe('the bed under a large body, as the world loads', () => {
       for (let f = 0; f < 5; f++) tick();
     }
     for (let f = 0; f < 2000; f++) tick();
-    expect(longest).toBeLessThan(50);
+    // No frame read more than its budget pays for, and the reading was spread over many frames, not done in one.
+    expect(longest).toBeLessThanOrEqual(FRAME_LOOKS);
+    expect(reading).toBeGreaterThan(10);
     // Under a block the bed is its top, two metres down; far from every block, bottomless.
     expect(depthAt(water, -1087.5, -1087.5)).toBeCloseTo(2, 1);
     expect(depthAt(water, 1150, 1150)).toBe(body(SEA).clarity * 2 + 1);
@@ -271,15 +303,18 @@ describe('the bed under a large body, as the world loads', () => {
     const walkables: AbstractMesh[] = [];
     // About as many as the city has (some 950 walkable meshes), on the sea's vertices.
     for (let k = 0; k < 900; k++) walkables.push(block(scene, k, -1200 + (3 + (k % 30) * 2) * 37.5, -1200 + (3 + Math.floor(k / 30) * 2) * 37.5));
-    const water = createWater(scene, { bodies: [body(SEA)], blockers: [] }, { loader: fakeChunk().loader, walkables: () => walkables });
+    const clock = countedClock();
+    const water = createWater(scene, { bodies: [body(SEA)], blockers: [] }, { loader: fakeChunk().loader, walkables: () => walkables, now: clock.now });
     await water.ready();
     let longest = 0;
+    let reading = 0;
     for (let f = 0; f < 3000; f++) {
-      const t0 = performance.now();
-      water.tick(1 / 60);
-      longest = Math.max(longest, performance.now() - t0);
+      const looks = frameOn(water, clock);
+      longest = Math.max(longest, looks);
+      if (looks > 1) reading += 1;
     }
-    expect(longest).toBeLessThan(50);
+    expect(longest).toBeLessThanOrEqual(FRAME_LOOKS);
+    expect(reading).toBeGreaterThan(10);
     expect(depthAt(water, -1087.5, -1087.5)).toBeCloseTo(2, 1);
     water.dispose();
     dispose();

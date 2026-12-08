@@ -904,6 +904,11 @@ export interface WorldSession {
    */
   pickEntityAlongRay(ray: Ray): string | null;
   /**
+   * Whether a press on that entity does anything: it has an on-click, it is part of a car, or the world has
+   * bound the press to an action of its own and so hears every one.
+   */
+  pressDoesSomething(id: string): boolean;
+  /**
    * A click landed on entity `id`: if it is a `button` carrying
    * `on-click-event`, fire that handler (`Handler("<id>")`). No-op otherwise.
    */
@@ -3895,6 +3900,14 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       const world = activeWorld;
       if (!world) return null;
       return pickEntity(ray, pickableEntities(world))?.id ?? null;
+    },
+    pressDoesSomething(id: string): boolean {
+      const world = activeWorld;
+      if (!world) return false;
+      if (world.entityOnClick.get(id) != null) return true;
+      if (world.vehicles?.carOf(id) != null) return true;
+      const bound = world.bindings.get('interact');
+      return bound !== undefined && !isBuiltInAction(bound);
     },
     dropSync(): boolean {
       return activeWorld?.worldsync?.dropTransport() ?? false;

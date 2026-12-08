@@ -68,6 +68,9 @@ import {
 import {
   FRAME_ALLOW,
   FRAME_PAGE,
+  frameWith,
+  qualityWord,
+  type FrameWord,
   frameOriginOf,
   FRAME_SANDBOX,
   HOSTED_ORIGIN,
@@ -1093,8 +1096,47 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
    * folder takes it and gives it its world on its port, rather than waiting for a fresh one to start.
    */
   let spare: { frame: HTMLIFrameElement; bound: BoundStraightFour } | null = null;
+  /**
+   * The visitor asked for VR in a place drawn with WebGPU, where VR does not present, or a StraightFour could not
+   * start on WebGPU: from then on every StraightFour of this visit is made in WebGL2, by this word in its address,
+   * so a door does not ask for the press twice again, nor fail first again.
+   */
+  let frameWord: FrameWord | null = null;
+  /** A tier named in this page's own address is handed to every StraightFour it makes, so a tier is measured here as on its own. */
+  const tierWord = qualityWord(win.location.search);
+  const framed = (frameUrl: string): string => {
+    const withTier = tierWord !== null ? frameWith(frameUrl, tierWord) : frameUrl;
+    return frameWord !== null ? frameWith(withTier, frameWord) : withTier;
+  };
+  /**
+   * A phone, a tablet, or a device the browser says has 4 GB or less keeps no spare: a spare is a second whole
+   * StraightFour, started and idle, and such a device has not the memory to hold one for a door it may never use.
+   */
+  const smallDevice = (): boolean => {
+    const gb = (win.navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    return touch || (typeof gb === 'number' && gb <= 4);
+  };
+  /**
+   * The StraightFour in front asks to be made again: its picture stopped, its controls changed, or the visitor
+   * pressed its Enter VR where VR does not present. This page makes it, since a StraightFour that loaded itself
+   * again would be a document this page did not start. For VR, only from a place the visitor is in, and once:
+   * the one made for it is in that engine already. For WebGL2 after a failed start, once too. True when the
+   * place in front is to be made again.
+   */
+  const startAgain = (how: { vr?: true; webgl2?: true }): boolean => {
+    if (current === null) return false;
+    if (how.vr) {
+      if (!current.entered || frameWord === 'vr=again') return false;
+      frameWord = 'vr=again';
+    } else if (how.webgl2) {
+      if (frameWord !== null) return false;
+      frameWord = 'engine=webgl2';
+    } else return true;
+    dropSpare();
+    return true;
+  };
   const makeSpare = (): void => {
-    if (options.spare === false || spare !== null || frames === null) return;
+    if (options.spare === false || spare !== null || frames === null || smallDevice()) return;
     const secret = makeSecret((n) => win.crypto.getRandomValues(new Uint8Array(n)));
     const frame = doc.createElement('iframe');
     frame.setAttribute('data-spare', '');
@@ -1104,7 +1146,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     frame.setAttribute('aria-hidden', 'true');
     frame.tabIndex = -1;
     frame.style.display = 'none';
-    frame.src = `${frameOriginOf(page(), frames)}${frames.path}${FRAME_PAGE}${WRAPPED_WORD}#${HANDSHAKE_PARAM}=${secret}`;
+    frame.src = `${framed(`${frameOriginOf(page(), frames)}${frames.path}${FRAME_PAGE}${WRAPPED_WORD}`)}#${HANDSHAKE_PARAM}=${secret}`;
     stage.appendChild(frame);
     // Its folder is the world's it is given: until then nothing is asked of it.
     const bound = hostFrame(frame, secret, undefined, () => (current?.kind === 'world' && current.frame === frame ? current.folder : ''));
@@ -1182,7 +1224,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       bound.assign({ world: place.url, document: startDocument });
     } else {
       const secret = makeSecret((n) => win.crypto.getRandomValues(new Uint8Array(n)));
-      const made = makeFrame(`${place.frameUrl}&${HANDSHAKE_PARAM}=${secret}`, opening, WORLD_FRAME_SANDBOX);
+      const made = makeFrame(`${framed(place.frameUrl)}&${HANDSHAKE_PARAM}=${secret}`, opening, WORLD_FRAME_SANDBOX);
       frame = made;
       bound = hostFrame(made, secret, { world: place.url, document: startDocument }, () =>
         current?.kind === 'world' && current.frame === made ? current.folder : folderOf(place.url),
@@ -1312,7 +1354,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     const place = importPlace(page(), frames);
     // A file's frame is StraightFour with no rights too, WebVerse its host: the visitor's files go to it on the port.
     const secret = makeSecret((n) => win.crypto.getRandomValues(new Uint8Array(n)));
-    const frame = makeFrame(`${place.frameUrl}#${HANDSHAKE_PARAM}=${secret}`, STRINGS.opening(name.slice(0, SHOWN_TITLE_LENGTH)), WORLD_FRAME_SANDBOX);
+    const frame = makeFrame(`${framed(place.frameUrl)}#${HANDSHAKE_PARAM}=${secret}`, STRINGS.opening(name.slice(0, SHOWN_TITLE_LENGTH)), WORLD_FRAME_SANDBOX);
     // No world to name and no folder: a world made from a file keeps nothing between visits.
     const bound = hostFrame(frame, secret, { world: '' }, () => folderOf(place.frameUrl));
     bound.onMessage((data) => {
@@ -1625,7 +1667,10 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       say(STRINGS.blendConverting(name), undefined, { label: STRINGS.blendTake, run: takeBlend });
       return true;
     };
-    const early = launch();
+    // A window asked for with no press the browser has just seen is refused, and the browser then tells the
+    // visitor it blocked a pop-up, which reads as the page having done something wrong. So where the browser says
+    // it saw none (a file dropped, or chosen a while ago), no window is asked for: the page says what to press.
+    const early = activation() === false ? false : launch();
     const notHere = (): void => {
       if (blending !== mine) return;
       mine.converter?.close();
@@ -1769,6 +1814,8 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       // The frame for a file says how the file went and whether the visitor is walking in it. Nothing else a
       // world frame says is heard from it: it has no address and no title of its own to report.
       if (message.type === 'walking') onWalking(message.on);
+      // The same file, handed to a fresh StraightFour.
+      if (message.type === 'again' && startAgain(message)) return showFile(current.name, current.handoff, current.world);
       if (message.type !== 'import') return;
       if (importWait !== undefined) win.clearTimeout(importWait);
       importWait = undefined;
@@ -1786,6 +1833,20 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       return;
     }
     if (message === null) return;
+    if (message.type === 'again') {
+      if (startAgain(message)) show(current.place, false);
+      return;
+    }
+    if (message.type === 'bar') {
+      // The bar as StraightFour draws it in a headset, where this one cannot be seen: a press there is a press
+      // on the same button here, and only from a place the visitor is in.
+      if (current.kind !== 'world' || !current.entered) return;
+      if (message.action === 'home') goHome(true);
+      else if (message.action === 'back') back.click();
+      else if (message.action === 'forward') forward.click();
+      else reload.click();
+      return;
+    }
     if (message.type === 'status') {
       const url = trueAddress(message.url, current.place.source);
       if (url === null) return;

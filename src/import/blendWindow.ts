@@ -29,7 +29,7 @@
  * (nothing written for a while: closed, or stuck), or nothing kept. Asking
  * early changes nothing that is kept.
  */
-import { MAX_NOTE_ERRORS, blendWindowMode, handbackAnswer, handbackNote, isWebOrigin, readHandbackNote, type BlendProgress, type HandbackNote } from './blendHandback';
+import { MAX_NOTE_ERRORS, blendWindowMode, coverBlendWindow, handbackAnswer, handbackNote, isWebOrigin, readHandbackNote, type BlendProgress, type HandbackNote } from './blendHandback';
 import { CONVERTER_WINDOW_CSS } from './blendStages';
 import { classifyImport } from './importFiles';
 import { importHandoff, importSignal, readImportModels, type HandoffFile, type ImportSignal } from './importHandoff';
@@ -397,7 +397,7 @@ export async function handBackWorld(win: { opener: unknown }, kept: Kept, now: n
 }
 
 const NO_FILE = 'No file was handed to this window. Go back to WebVerse and choose the file again.';
-const NOT_KEPT = 'This browser could not keep the file for Blender here. Try again, or try another browser.';
+const NOT_KEPT = 'This browser could not keep the file for the converter here. Try again, or try another browser.';
 
 /** Runs whichever of the two windows this page was opened as. A page that is neither does nothing. */
 export function mountBlendWindow(doc: Document, deps: ImportDeps): void {
@@ -405,6 +405,9 @@ export function mountBlendWindow(doc: Document, deps: ImportDeps): void {
   if (!win) return;
   const mode = blendWindowMode(win.location.href);
   if (mode === null) return;
+  // Covered already where the page's own start did it; here for a page that mounts this another way.
+  coverBlendWindow(doc, win);
+  doc.title = 'WebVerse converter';
   const style = doc.createElement('style');
   style.textContent = CONVERTER_WINDOW_CSS;
   doc.head.appendChild(style);
@@ -451,7 +454,7 @@ export function mountBlendWindow(doc: Document, deps: ImportDeps): void {
   }
 
   if (!isIsolationRequest(win.location.href)) {
-    showStage(doc, 'converting', 'Blender', ['Getting your file from WebVerse.']);
+    showStage(doc, 'converting', 'Converter', ['Getting your file from WebVerse.']);
     // The store first, so that the note can say this window is waiting before any file arrives, and so that a
     // browser that will keep nothing here is found out before the visitor's file is asked for.
     void kept().then(
@@ -487,6 +490,8 @@ export function mountBlendWindow(doc: Document, deps: ImportDeps): void {
     watchForTrouble(win, (line) => progress.error(line));
     startWatchdog(win, place.scopeUrl, (line) => progress.error(line));
     progress.set('isolated');
+    /** What the visitor should know about the file, said on the card that says it is ready. */
+    let notices: string[] = [];
     const { convertInWindow } = await import('./blendImport');
     const converted = await convertInWindow(
       doc,
@@ -496,6 +501,9 @@ export function mountBlendWindow(doc: Document, deps: ImportDeps): void {
       leave,
       (at) => progress.set(at.stage, at),
       (line) => progress.line(line),
+      (lines) => {
+        notices = lines;
+      },
     ).catch((err: unknown) => {
       progress.set('failed', { why: err instanceof Error ? err.message : String(err) });
       return false;
@@ -508,6 +516,6 @@ export function mountBlendWindow(doc: Document, deps: ImportDeps): void {
     // Staging the world emptied the store first: the note is written again, as ready, dated from now.
     progress.set('ready');
     await progress.settled();
-    showStage(doc, 'converted', `${pending.model.name} is ready.`, ['Go back to WebVerse and press Open it.', 'You can close this window.'], [leave]);
+    showStage(doc, 'converted', `${pending.model.name} is ready.`, ['Go back to WebVerse and press Open it.', ...notices, 'You can close this window.'], [leave]);
   })().catch(() => nothing(NOT_KEPT));
 }

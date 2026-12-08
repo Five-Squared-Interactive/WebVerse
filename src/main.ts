@@ -31,9 +31,12 @@ import { drawingGate, renderTimed, watchDrawingSize } from './scene/drawingSize'
 import { browserHost, hostStore, memoryHost, useHost, type HostArea } from './host/straightFourHost';
 import { buildModeOf, startModeOf, storageRefusedIn } from './host/straightFourStart';
 import { secretOf, startHosted } from './host/portHost';
+import { createLoadAgain, type LoadAgain } from './host/loadAgain';
+import { runTeardown } from './boot/teardown';
+import { guardGamepads } from './engine/gamepadGuard';
 import { folderOf, type HandedDocument } from './host/startDocument';
 import { createMemoryStage } from './import/memoryStage';
-import { startsWithoutEngine } from './import/blendHandback';
+import { coverBlendWindow, startsWithoutEngine } from './import/blendHandback';
 import type { ImportHostPort } from './import/importFrame';
 import { createFeedbackSurface, type FeedbackSurface } from './feedback/feedbackSurface';
 import { createControlsHint } from './feedback/controlsHint';
@@ -48,9 +51,9 @@ import {
 import { parseWorldUrlHash, withWorldFragment } from './navigation/worldUrlHash';
 import { readHomeWorld } from './navigation/homeWorld';
 import { isWebPageFailure } from './veml/webPage';
-import { qualityProfile, readDeviceFacts, temporalOf } from './settings/quality';
+import { qualityProfile, readDeviceFacts, smallDevice, standaloneHeadset, temporalOf, tierFromAddress } from './settings/quality';
+import { isImmersiveVrSupported } from './xr/xrSupport';
 import { createAdaptiveQuality, logJudgements, type AutoReport } from './settings/adaptiveQuality';
-import { showQualityNote } from './settings/qualityNote';
 import { readReservedParam } from './navigation/reservedParams';
 import { parseGpuProfileFlag } from './debug/gpuProfileFlag';
 import { parseSpawnVector } from './scene/spawnResolve';
@@ -401,6 +404,8 @@ function parseSnapshot(): NonNullable<Window['__webverse']>['lastParse'] {
  * the address, and then only with no rights; on its own where the build
  * allows it; otherwise not at all.
  */
+/** Every fresh start the app asks for: its own to make on its own, its host's under one (host/loadAgain.ts). */
+let loadAgain: LoadAgain = () => false;
 const startMode = startModeOf({
   build: buildModeOf(import.meta.env.VITE_STRAIGHTFOUR_BUILD),
   secret: secretOf(window.location.hash),
@@ -408,6 +413,7 @@ const startMode = startModeOf({
   origin: self.origin,
   storageRefused: () => storageRefusedIn(window),
 });
+loadAgain = createLoadAgain(window, startMode.mode === 'hosted');
 
 /**
  * Hosted: wait for the host's start message on the one port, take the host it
@@ -554,7 +560,7 @@ async function boot(): Promise<void> {
           // rethrow must not escape as an unhandled rejection.
         });
       } else {
-        window.location.reload();
+        loadAgain();
       }
     },
   });
@@ -580,6 +586,12 @@ async function boot(): Promise<void> {
   // timestamps, and a tier it names holds for this visit without being saved.
   const gpuProfileFlag = parseGpuProfileFlag(window.location.search);
   if (gpuProfileFlag?.tier) settingsController.applySettings({ graphics: { quality: gpuProfileFlag.tier } });
+  // A tier named in the address (`?quality=low`) holds for this visit and is never saved: for measuring a tier
+  // without the profiler, which costs memory of its own.
+  // The bar as a headset shows it, laid flat on the page to be looked at (xr/vrPanelPreview.ts): loaded only for this.
+  if (new URLSearchParams(search).get('vr-panel') === 'preview') void import('./xr/vrPanelPreview').then((m) => m.showVrPanelPreview(document));
+  const askedTier = tierFromAddress(search);
+  if (askedTier) settingsController.applySettings({ graphics: { quality: askedTier } });
   // A page that says in its markup that it is a world frame opens only the
   // source its host is named for and asks the page around it for any other
   // (src/frame/frameChunk.ts). A frame page whose frame code does not load
@@ -588,10 +600,20 @@ async function boot(): Promise<void> {
   // A page loaded again to enter VR (src/xr/vrReload.ts) starts in WebGL2, where VR presents. The word only
   // chooses that engine, and is taken off the address so a load by hand is WebGPU again.
   const vrAgain = new URLSearchParams(search).get('vr') === 'again';
+  // A page loaded again because its start failed on WebGPU (host/loadAgain.ts): WebGL2, by a word that only chooses it.
+  const olderEngine = new URLSearchParams(search).get('engine') === 'webgl2';
+  // A browser that refuses a framed page its gamepads would stop every scene being made (engine/gamepadGuard.ts).
+  if (guardGamepads(navigator)) log.warn('[webverse] this browser refuses the page its gamepads: none are read');
+  // The first press of Enter VR on WebGPU. On its own the page loads itself again, in WebGL2. Under a host it asks
+  // the host to make it again so: a page that loaded itself would be let go as a document the host did not start.
+  const vrPress: () => void =
+    startMode.mode === 'hosted'
+      ? () => void import('./xr/vrReload').then((m) => m.askHostForVr(document, () => loadAgain({ vr: true })))
+      : () => void import('./xr/vrReload').then((m) => m.reloadForVr(window));
   const { engine, kind, caps, extraDisplayLimits } = await createEngine(canvas, {
     forceLowLimits: readReservedParam('limits', search, hash) === 'low',
     gpuTiming: gpuProfileFlag !== null,
-    webgl2: vrAgain,
+    webgl2: vrAgain || olderEngine,
   });
   // When the graphics card stops drawing, the visitor is told and offered a reload; never a black, frozen tab.
   const graphicsWatch = watchGraphics({
@@ -601,7 +623,7 @@ async function boot(): Promise<void> {
     visible: () => document.visibilityState !== 'hidden',
     reload: (low) => {
       if (low) settingsController.saveUserSettings({ graphics: { quality: 'low' } });
-      window.location.reload();
+      loadAgain();
     },
   });
   // Grounding fixtures are OPT-IN via a plain test query param
@@ -652,13 +674,9 @@ async function boot(): Promise<void> {
   // single end-of-boot `cleanup` assignment would leak the engine and input
   // listeners when a later constructor throws.
   const teardown: Array<() => void> = [];
-  cleanup = () => {
-    while (teardown.length > 0) teardown.pop()!();
-  };
-  teardown.push(() => {
-    surface.dispose();
-    surfaceRef = undefined;
-  });
+  // A step that fails does not stop the rest, nor stand in for what failed first (boot/teardown.ts). The feedback
+  // surface is not among them: it is what shows a failed start.
+  cleanup = () => runTeardown(teardown, (what, err) => log.warn(what, err));
   teardown.push(() => graphicsWatch.dispose());
   teardown.push(() => engine.dispose());
 
@@ -716,7 +734,7 @@ async function boot(): Promise<void> {
     teardown.push(() => input.dispose());
     // A device that switches between touch and a mouse later is offered a reload for the controls it now needs.
     // Loaded after the start, so the watch costs first paint nothing; a failed load leaves the controls as they are.
-    void import('./input/touchSwitch').then((m) => m.offerReloadOnSwitch(document, window, touchPrimary)).catch(() => undefined);
+    void import('./input/touchSwitch').then((m) => m.offerReloadOnSwitch(document, window, touchPrimary, () => void loadAgain())).catch(() => undefined);
     const controller = createFirstPersonController(
       scene,
       camera,
@@ -746,6 +764,7 @@ async function boot(): Promise<void> {
         walkableMeshes: () => session.walkableMeshes(),
         pickEntityAlongRay: (ray) => session.pickEntityAlongRay(ray as Ray),
         dispatchEntityClick: (id) => session.dispatchEntityClick(id),
+        pressDoesSomething: (id) => session.pressDoesSomething(id),
       },
       feet: () => {
         const f = session.active().controller.feetPosition();
@@ -761,10 +780,23 @@ async function boot(): Promise<void> {
       // Forward-ref: the dispatcher is created after this, before any press.
       onXrInput: (frame) => inputDispatcherRef?.onXrInput(frame),
       createPointerAffordance: (scene) => createVrPointerAffordance(scene as Scene),
+      // The bar, for a visitor in a headset, who cannot see the page's own. Under a host the page around this one
+      // acts on a press, as on its own buttons; on its own this page's history does, and there is no home base.
+      bar: {
+        home: frame !== undefined,
+        title: () => placeNow.title || 'This place',
+        address: () => placeNow.address.replace(/^https?:\/\//, ''),
+        act: (action) => {
+          if (frame) return frame.onBar(action);
+          if (action === 'back') window.history.back();
+          else if (action === 'forward') window.history.forward();
+          else if (action === 'reload') loadAgain();
+        },
+      },
       // The messages in the headset: the panel's lines (read lazily; the panel comes later).
       messagesHud: { lines: () => messagesPanel?.shownLines() ?? [], create: (scene) => createVrMessagesHud(scene as Scene) },
-      // On WebGPU the press loads this page again in WebGL2 (src/xr/vrReload.ts), loaded only then.
-      reloadForVr: () => void import('./xr/vrReload').then((m) => m.reloadForVr(window)),
+      // On WebGPU the press brings this page back in WebGL2 (src/xr/vrReload.ts), loaded only then.
+      reloadForVr: vrPress,
       log,
     });
     teardown.push(() => vr.dispose());
@@ -782,9 +814,14 @@ async function boot(): Promise<void> {
 
     // The quality tier: the visitor's, or Auto's, which starts from what the device says and follows how it copes.
     const device = readDeviceFacts(window, (engine as { getGlInfo?: () => { renderer?: string } }).getGlInfo?.()?.renderer);
+    // A standalone headset, which the browser reports late: Auto is held to medium and textures to less from then.
+    let headset = false;
+    /** The place the visitor is in, by its name and its address. */
+    let placeNow = { title: '', address: '' };
     const adaptive = createAdaptiveQuality({
       chosen: () => settingsController.get().graphics.quality,
       device,
+      cap: () => (headset ? 'medium' : undefined),
       // Kept where StraightFour keeps the visitor's settings: its host's, never the browser's own directly.
       store: ((s) => s && { get: (k: string) => s.getItem(k), set: (k: string, v: string) => s.setItem(k, v), remove: (k: string) => s.removeItem(k) })(kept('settings')),
       // Under automation Auto holds its starting tier, so a test not about Auto never depends on the speed of the
@@ -793,11 +830,34 @@ async function boot(): Promise<void> {
       ...(navigator.webdriver === true ? { judged: logJudgements((line) => console.info(line)) } : {}),
     });
     const quality = () => qualityProfile(adaptive.tier());
-    const applyRenderScale = () => engine.setHardwareScalingLevel(1 / quality().renderScale);
-    applyRenderScale();
     // What a world may hold on the graphics card: the tier's ceiling and budget, no more than medium's on a device
-    // not known to have its own card.
-    const textureBudget = installTextureBudget(engine, () => memoryProfile(adaptive.tier(), knownOwnCard(device.renderer)));
+    // not known to have its own card, less on a small one, and less again on a standalone headset.
+    const cardProfile = () => memoryProfile(adaptive.tier(), knownOwnCard(device.renderer), headset, smallDevice(device));
+    // What the page draws at, where a person measuring it can read it: one line in the console whenever it changes,
+    // and a mark on the page.
+    let saidQuality = '';
+    const sayQuality = (): void => {
+      const q = quality();
+      const m = cardProfile();
+      const now = `${q.tier}, render scale ${q.renderScale}, textures up to ${m.ceiling || 'any'} px, ${Math.round(m.budgetBytes / 1048576)} MB on the card${headset ? ', a standalone headset' : ''}`;
+      if (now === saidQuality) return;
+      saidQuality = now;
+      document.documentElement.setAttribute('data-webverse-quality', `${q.tier} ${q.renderScale}`);
+      console.info(`[webverse] quality: ${now}`);
+    };
+    const applyRenderScale = () => {
+      engine.setHardwareScalingLevel(1 / quality().renderScale);
+      sayQuality();
+    };
+    applyRenderScale();
+    void isImmersiveVrSupported().then(
+      (yes) => {
+        headset = standaloneHeadset({ ...device, vr: yes });
+        if (headset) applyRenderScale();
+      },
+      () => undefined,
+    );
+    const textureBudget = installTextureBudget(engine, cardProfile);
     // The styles the current world's items come in and the visitor's choice among them, for the menu's Style row.
     let worldStyles: StyleOffer | undefined;
 
@@ -865,6 +925,8 @@ async function boot(): Promise<void> {
         logProgressDebug(event);
       },
       onLifecycle: (event) => {
+        // The place's name and address, as the bar drawn in a headset shows them.
+        if (event.kind === 'world-entered') placeNow = { title: event.title ?? '', address: event.url };
         lifecycleLog.push(
           'url' in event
             ? { kind: event.kind, url: event.url, at: performance.now() }
@@ -993,7 +1055,9 @@ async function boot(): Promise<void> {
       try {
         applyRenderScale();
         session.qualityChanged();
-        showQualityNote(document, adaptive.tier(), step);
+        // The line that tells the visitor is fetched when Auto first steps, which on most devices is never.
+        const tier = adaptive.tier();
+        void import('./settings/qualityNote').then((m) => m.showQualityNote(document, tier, step)).catch(() => undefined);
       } catch (err) {
         console.warn('[webverse] quality: a step could not be applied in full', err);
       }
@@ -1251,6 +1315,12 @@ async function boot(): Promise<void> {
     // Release the partial boot, then let the loud boot .catch report it.
     cleanup();
     cleanup = undefined;
+    // A start that failed on WebGPU is tried once in WebGL2, where the same world may well start. What failed is
+    // said here, since the page that could show it is about to go.
+    if (kind === 'webgpu' && loadAgain({ webgl2: true })) {
+      log.error('[webverse] boot failed on WebGPU, trying WebGL2:', err);
+      return;
+    }
     throw err;
   }
 }
@@ -1442,6 +1512,8 @@ function startRenderLoop(
   });
 }
 
+// One of Blender's windows shows how the conversion is going and nothing else: covered before anything starts.
+coverBlendWindow(document, window);
 if (startsWithoutEngine(document, window, buildModeOf(import.meta.env.VITE_STRAIGHTFOUR_BUILD) === 'hosted')) {
   // Blender's take window hands a converted world back and closes: no host, no engine, no scene. In a build that
   // requires a host, its converting window starts the same way: it opens no world either.
@@ -1469,6 +1541,8 @@ if (import.meta.hot) {
     disposed = true;
     cleanup?.();
     cleanup = undefined;
+    surfaceRef?.dispose();
+    surfaceRef = undefined;
     window.__webverse = undefined;
   });
   import.meta.hot.accept();

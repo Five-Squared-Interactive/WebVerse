@@ -9,6 +9,8 @@
 // name safety; the queue cap (drop-oldest); drain-per-tick spread; world-change
 // bail (reentrancy); button on-click forwarding; observe-only key intake.
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   createScriptInputDispatcher,
   QUEUE_CAP,
@@ -697,5 +699,53 @@ describe('a press says whether the pointer was free', () => {
     h.canvas.fire('pointerup', { pointerType: 'touch', pointerId: 3, button: 0, offsetX: 50, offsetY: 50, timeStamp: 100 });
     d.drain();
     expect(seen).toEqual([{ input: 'interact', free: false }]);
+  });
+});
+
+// In a headset a trigger is pulled with a hand pointing at something. On a screen the press carries what is under
+// the pointer, and that is how a car is got into and how a world's script knows what was pressed. A trigger that
+// carried nothing pressed nothing: doors worked (the pointer opens those itself) and cars and trams did not.
+describe('a trigger pulled in a headset is a press on what the hand points at', () => {
+  it('what is under the ray rides with the press, to the world’s script and as interact', () => {
+    const h = makeHarness();
+    h.setWorld([{ input: 'left', event: 'OnLeft(?)' }]);
+    const core: Array<{ input: string; data: unknown }> = [];
+    const clicked: string[] = [];
+    const d = createScriptInputDispatcher({ ...h.deps, onCoreInput: (input, data) => core.push({ input, data }), dispatchEntityClick: (id) => clicked.push(id) });
+    d.onXrInput({ ...NEUTRAL, trigger: true, entity: 'car-1' });
+    d.drain();
+    expect(core).toEqual([{ input: 'interact', data: expect.objectContaining({ entity: 'car-1', button: 0 }) }]);
+    expect(JSON.stringify(h.dispatched)).toContain('car-1');
+    // The thing's own on-click is the pointer's to fire in a headset, once; it is not fired a second time here.
+    expect(clicked).toEqual([]);
+  });
+
+  it('a grip is use, on what the hand points at', () => {
+    const h = makeHarness();
+    h.setWorld([]);
+    const core: Array<{ input: string; data: unknown }> = [];
+    const d = createScriptInputDispatcher({ ...h.deps, onCoreInput: (input, data) => core.push({ input, data }) });
+    d.onXrInput({ ...NEUTRAL, grip: true, entity: 'tram' });
+    d.drain();
+    expect(core).toEqual([{ input: 'use', data: expect.objectContaining({ entity: 'tram', button: 2 }) }]);
+  });
+
+  it('a trigger pulled at nothing is a press on nothing, and what it pointed at when pulled is what counts', () => {
+    const h = makeHarness();
+    h.setWorld([]);
+    const core: Array<{ input: string; data: unknown }> = [];
+    const d = createScriptInputDispatcher({ ...h.deps, onCoreInput: (input, data) => core.push({ input, data }) });
+    d.onXrInput({ ...NEUTRAL, trigger: true });
+    // Held, and swept onto a car: no second press, and the first was on nothing.
+    d.onXrInput({ ...NEUTRAL, trigger: true, entity: 'car-1' });
+    d.drain();
+    expect(core).toEqual([{ input: 'interact', data: expect.objectContaining({ entity: null }) }]);
+  });
+
+  it('the session says what each hand points at as it routes the frame', () => {
+    const chunk = readFileSync(join(__dirname, '../../src/xr/xrChunk.ts'), 'utf8');
+    // What the pointer found under the pointing hand this frame; a hand on the bar's panel is on nothing.
+    expect(chunk).toContain('options.onXrInput?.({ ...frame, entity: vrPointer.aimed() });');
+    expect(chunk.indexOf('vrPointer.update(')).toBeLessThan(chunk.indexOf('options.onXrInput?.({'));
   });
 });

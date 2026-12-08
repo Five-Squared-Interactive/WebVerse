@@ -80,7 +80,7 @@ export function worldMessageReachesPanel(level: string): boolean {
  * reconnecting, back, refused, ended — is the SHELL's own notice, so turning
  * the people channel off never silences "connection lost" or "refused".
  */
-const SHELL_SESSION_KINDS: ReadonlySet<string> = new Set(['reconnecting', 'back', 'refused', 'ended', 'unreachable']);
+const SHELL_SESSION_KINDS: ReadonlySet<string> = new Set(['reconnecting', 'back', 'refused', 'full', 'room', 'ended', 'unreachable']);
 
 export function channelForSessionMessage(kind: string): 'shell' | 'people' {
   return SHELL_SESSION_KINDS.has(kind) ? 'shell' : 'people';

@@ -621,8 +621,15 @@ export function openRendezvousAware(url: string, deps: RendezvousAwareDeps): Web
       reattachDelay = deps.reattachMs ?? DEFAULT_REATTACH_MS;
       log.info('[webverse] worldsync: this room is findable again through the rendezvous');
     } else if (f.type === 'rendezvous/join') {
-      // Someone took the room while this tab was away: two rooms now, and
-      // they cannot be merged. People here stay here; new visitors go there.
+      // Someone took the room while this tab was away. With nobody here there is nothing to keep: this tab lets
+      // its room go and comes back as any visitor does, into the room the others are in.
+      if (hostChannels.size === 0) {
+        log.warn('[webverse] worldsync: another tab holds this room now; this one was empty, so it joins that one');
+        closeVirtual(1006);
+        return;
+      }
+      // With people here there are two rooms now, and they cannot be merged. People here stay here; new visitors
+      // go there.
       log.warn('[webverse] worldsync: another tab holds this room now — new visitors join that one, not this one');
     }
   };

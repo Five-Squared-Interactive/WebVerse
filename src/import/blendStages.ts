@@ -19,7 +19,24 @@ export type BlendStage =
   | { step: 'loading'; loaded?: number; total?: number }
   | { step: 'preparing' }
   | { step: 'starting' }
-  | { step: 'converting'; file: string; tail: readonly string[] };
+  | {
+      step: 'converting';
+      file: string;
+      /** The last things Blender said, shown until the export script says where it is. */
+      tail: readonly string[];
+      /** Where the export script says the work is, in its own words (`progressOf`). Shown in place of `tail`. */
+      doing?: string;
+      /** How many lines Blender has said. A new one is movement, though the card may read the same. */
+      heard?: number;
+    };
+
+/** What the export script starts a line with to say where the work is (blend_export.py's PROGRESS_MARK). */
+export const PROGRESS_MARK = '[world] ';
+
+/** What the export script says of where it is, from one line of Blender's output; null for any other line. */
+export function progressOf(line: string): string | null {
+  return line.startsWith(PROGRESS_MARK) ? line.slice(PROGRESS_MARK.length).trim() || null : null;
+}
 
 /** How long nothing may change before the page says so, in ms. */
 export const QUIET_AFTER_MS = 30_000;
@@ -45,11 +62,13 @@ export function blendStageLines(stage: BlendStage, quietMs: number): string[] {
   if (stage.step === 'loading') {
     const far =
       stage.loaded === undefined ? '' : stage.total ? `, ${Math.round((100 * stage.loaded) / stage.total)}%` : `, ${megabytes(stage.loaded)} so far`;
-    lines.push(`Step 1 of 3: loading Blender${far}.`, 'About 36 MB, the first time only. Your browser keeps it after that.');
+    lines.push(`Step 1 of 3: loading the converter${far}.`, 'About 36 MB, the first time only. Your browser keeps it after that.');
   } else if (stage.step === 'converting') {
-    lines.push(`Step 3 of 3: converting ${stage.file}.`, 'Blender is working through the scene. Nothing is uploaded.', ...stage.tail.slice(-2));
+    lines.push(`Step 3 of 3: converting ${stage.file}.`, 'The converter is working through the scene. Nothing is uploaded.');
+    if (stage.doing !== undefined) lines.push(`${stage.doing}.`);
+    else lines.push(...stage.tail.slice(-2));
   } else {
-    lines.push('Step 2 of 3: starting Blender.');
+    lines.push('Step 2 of 3: starting the converter.');
   }
   if (quietMs >= QUIET_AFTER_MS) {
     lines.push(
@@ -82,11 +101,15 @@ export interface StageReporter {
 export function stageReporter(show: (lines: string[]) => void, clock: StageClock): StageReporter {
   let current: BlendStage | null = null;
   let said = '';
+  let heard: number | undefined;
+  let quietShown = false;
   let movedAt = clock.now();
   let stopLooking: (() => void) | null = clock.every(LOOK_EVERY_MS, () => {
     if (current === null) return;
     const quiet = clock.now() - movedAt;
-    if (quiet >= QUIET_AFTER_MS) show(blendStageLines(current, quiet));
+    if (quiet < QUIET_AFTER_MS) return;
+    quietShown = true;
+    show(blendStageLines(current, quiet));
   });
   return {
     set(stage) {
@@ -94,9 +117,16 @@ export function stageReporter(show: (lines: string[]) => void, clock: StageClock
       const lines = blendStageLines(stage, 0);
       const saying = lines.join('\n');
       current = stage;
-      if (saying === said) return;
+      const count = stage.step === 'converting' ? stage.heard : undefined;
+      if (saying === said && count === heard) return;
+      // A line from Blender that leaves the card reading the same is still movement: the card is drawn again only
+      // to take the quiet line away.
+      const redraw = saying !== said || quietShown;
       said = saying;
+      heard = count;
       movedAt = clock.now();
+      if (!redraw) return;
+      quietShown = false;
       show(lines);
     },
     stop() {

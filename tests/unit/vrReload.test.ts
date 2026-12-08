@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { VR_NOTE_ID, VR_WORDS, reloadForVr, showArmed, vrAgainAddress, withoutVrAgain } from '../../src/xr/vrReload';
+import { VR_NOTE_ID, VR_WORDS, armed, askHostForVr, reloadForVr, showArmed, vrAgainAddress, withoutVrAgain } from '../../src/xr/vrReload';
 
 const root = join(__dirname, '../..');
 
@@ -93,7 +93,7 @@ describe('what the boots do with it', () => {
     expect(main).toMatch(/const vrAgain = new URLSearchParams\(search\)\.get\('vr'\) === 'again';/);
     expect(main).toMatch(/createEngine\(canvas, \{[^}]*webgl2: vrAgain/);
     // The rest of it is loaded only when it is needed: on the press, or on the load it asked for.
-    expect(main).toMatch(/reloadForVr: \(\) => void import\('\.\/xr\/vrReload'\)/);
+    expect(main).toMatch(/: \(\) => void import\('\.\/xr\/vrReload'\)\.then\(\(m\) => m\.reloadForVr\(window\)\)/);
     expect(main).toMatch(/if \(vrAgain\) void import\('\.\/xr\/vrReload'\)/);
     expect(main).not.toMatch(/import \{[^}]*\} from '\.\/xr\/vrReload'/);
   });
@@ -109,5 +109,48 @@ describe('what the boots do with it', () => {
   it('the engine skips WebGPU only when asked', () => {
     expect(bootstrap).toMatch(/webgl2\?: boolean;/);
     expect(bootstrap).toMatch(/if \(!opts\.webgl2 && nav\.gpu/);
+  });
+});
+
+describe('under a host, which made the page and would let go of one that loaded itself again', () => {
+  it('the first press asks the host and says what is happening; the page does not load itself', () => {
+    let asked = 0;
+    askHostForVr(document, () => {
+      asked += 1;
+      return true;
+    });
+    expect(asked).toBe(1);
+    expect(document.getElementById(VR_NOTE_ID)?.textContent).toBe(VR_WORDS.getting);
+  });
+
+  it('with nobody to ask, no line is left saying it is getting ready', () => {
+    askHostForVr(document, () => false);
+    expect(document.getElementById(VR_NOTE_ID)).toBeNull();
+  });
+
+  it('an address the page may not rewrite still arms the button', () => {
+    document.body.innerHTML = '<button id="webverse-xr-enter"></button>';
+    const win = {
+      document,
+      location: { href: 'https://frames.example/frame.html?bar=1&vr=again#world-url=x' },
+      history: {
+        state: null,
+        replaceState: () => {
+          throw new DOMException('no', 'SecurityError');
+        },
+      },
+    } as unknown as Window;
+    armed(win);
+    expect(document.getElementById('webverse-xr-enter')?.hasAttribute('data-webverse-xr-armed')).toBe(true);
+    expect(document.getElementById(VR_NOTE_ID)?.textContent).toBe(VR_WORDS.ready);
+  });
+
+  it('the app asks its host when it has one, and loads itself again only on its own', () => {
+    const main = readFileSync(join(root, 'src/main.ts'), 'utf8');
+    expect(main).toMatch(/reloadForVr: vrPress,/);
+    // Under a host: ask it, through the one way the app loads again. Only on its own: load itself again.
+    expect(main).toMatch(
+      /const vrPress: \(\) => void =\s*startMode\.mode === 'hosted'\s*\? \(\) => void import\('\.\/xr\/vrReload'\)\.then\(\(m\) => m\.askHostForVr\(document, \(\) => loadAgain\(\{ vr: true \}\)\)\)\s*: \(\) => void import\('\.\/xr\/vrReload'\)\.then\(\(m\) => m\.reloadForVr\(window\)\);/,
+    );
   });
 });

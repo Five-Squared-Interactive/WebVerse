@@ -33,12 +33,20 @@ describe('src/xr import hygiene (code-split WebXR — NFR8)', () => {
       [
         'enterVrButton.ts',
         'immersiveSession.ts',
+        'vrControllerLoader.ts', // reads a controller's model into the scene; fetches the model reader when asked
+        'vrControllerModels.ts', // which model a hand gets, and where it is held; Babylon-free
+        'vrControllerPreview.ts', // the models on a flat page, to be looked at without a headset
         'vrEntry.ts', // #426 — the Enter VR wiring, shared by main.ts and self-boot
         'vrLocomotion.ts',
+        'vrPanelController.ts', // the bar in a headset: opening, pointing, pressing, docking; Babylon-free
+        'vrPanelLayout.ts', // its buttons, where it stands and where a ray meets it; numbers only
+        'vrPanelPreview.ts', // the same pictures laid flat on a page, to be looked at without a headset
+        'vrPanelSurface.ts', // its picture, on one plane (Materials via shaderImports)
         'vrPointer.ts',
         'vrPointerAffordance.ts',
         'vrReload.ts', // entering VR from a WebGPU page: loads it again in WebGL2; lazy, Babylon-free
         'xrChunk.ts',
+        'xrPose.ts', // a pose from the headset's coordinates to the scene's; Babylon-free, rides the chunk
         'xrSupport.ts',
         'xrTypes.ts',
       ].sort(),

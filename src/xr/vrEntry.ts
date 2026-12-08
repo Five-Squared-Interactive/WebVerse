@@ -36,6 +36,7 @@ export interface VrWorldSession {
   walkableMeshes(): unknown;
   /** The entity a controller ray hits, by id (the desktop click's candidate set). */
   pickEntityAlongRay(ray: unknown): string | null;
+  pressDoesSomething(id: string): boolean;
   /** Run an entity's on-click, as a mouse click does. */
   dispatchEntityClick(id: string): void;
 }
@@ -53,6 +54,8 @@ export interface VrEntryDeps {
   navigate(href: string): void;
   onXrInput?(frame: XrInputFrame): void;
   createPointerAffordance: NonNullable<XrSessionOptions['createPointerAffordance']>;
+  /** The bar a visitor in a headset is given. */
+  bar?: XrSessionOptions['bar'];
   /** Default: the code-split chunk. */
   loader?: XrChunkLoader;
   /** Default: `navigator.xr.isSessionSupported('immersive-vr')`. */
@@ -139,6 +142,7 @@ export function mountVrEntry(deps: VrEntryDeps): VrEntry {
           deps.teleportFeet(exitFeet.x, exitFeet.y, exitFeet.z);
         },
         getControlFlags: () => deps.session.worldControlFlags(),
+        ...(deps.bar ? { bar: deps.bar } : {}),
         stepLocomotion: (dx, dz, dt) => deps.stepFeet(dx, dz, dt),
         onXrInput: (frame) => deps.onXrInput?.(frame),
         getPortalCandidates: () => deps.session.portals(),
@@ -147,6 +151,7 @@ export function mountVrEntry(deps: VrEntryDeps): VrEntry {
         // A trigger on a button: the same pick and the same handler as a click.
         pickEntityAlongRay: (ray) => deps.session.pickEntityAlongRay(ray),
         clickEntity: (id) => deps.session.dispatchEntityClick(id),
+        canActOn: (id) => deps.session.pressDoesSomething(id),
         teleportFeetTo: (x, y, z) => deps.teleportFeet(x, y, z),
         createPointerAffordance: deps.createPointerAffordance,
       });

@@ -73,6 +73,7 @@ function setup(over: Partial<VrEntryDeps> = {}) {
       state: () => ({ loaded }),
       active: () => ({ scene }),
       worldControlFlags: () => ({ turnLocomotion: 'smooth' }),
+      pressDoesSomething: () => true,
       portals: () => [],
       walkableMeshes: () => [],
       pickEntityAlongRay: vi.fn(() => 'entity-1'),

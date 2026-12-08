@@ -673,7 +673,7 @@ describe('a dropped socket heals (#315)', () => {
   it('any other deny is final: the socket closing afterwards opens no new one, ever', () => {
     const h = harness();
     h.socket.open();
-    h.socket.receive(wire('session/deny', { code: 'SESSION_FULL' }));
+    h.socket.receive(wire('session/deny', { code: 'FORBIDDEN' }));
     h.socket.drop();
     expect(h.session.state().reconnect).toBeNull();
     h.session.tick(120_000);
@@ -788,11 +788,34 @@ describe('what the session says (#319)', () => {
     h.sockets[1]!.receive(wire('session/bye', { reason: 'superseded' }));
     const h2 = said();
     h2.socket.open();
-    h2.socket.receive(wire('session/deny', { code: 'SESSION_FULL' }));
     expect(h.out.map(([k]) => k)).toEqual(['reconnecting', 'back', 'ended']);
     expect(h.out[0]![1]).toEqual({ attempt: '1' });
     expect(h.out[2]![1]).toEqual({ reason: 'superseded' });
-    expect(h2.out).toEqual([['refused', { code: 'SESSION_FULL' }]]);
+    h2.socket.receive(wire('session/deny', { code: 'FORBIDDEN' }));
+    expect(h2.out).toEqual([['refused', { code: 'FORBIDDEN' }]]);
+  });
+
+  it('a room that is full says so once in plain words, and the visitor is let in when there is room', () => {
+    const h = said();
+    h.socket.open();
+    h.socket.receive(wire('session/deny', { code: 'SESSION_FULL' }));
+    // Not a refusal with a code, and not a lost connection: the place is full, and they walk it on their own.
+    expect(h.out).toEqual([['full', {}]]);
+    // It asks again every half minute, saying nothing while it waits.
+    expect(h.session.state().reconnect).toEqual({ attempt: 1, inMs: 30_000 });
+    h.session.tick(29_000);
+    expect(h.sockets).toHaveLength(1);
+    h.session.tick(1_000);
+    expect(h.sockets).toHaveLength(2);
+    h.sockets[1]!.open();
+    h.sockets[1]!.receive(wire('session/deny', { code: 'SESSION_FULL' }));
+    expect(h.out).toEqual([['full', {}]]);
+    h.session.tick(30_000);
+    h.sockets[2]!.open();
+    h.sockets[2]!.receive(welcome(2, [entry(0), entry(1, 'Bob'), entry(2)]));
+    expect(h.out.map(([k]) => k)).toEqual(['full', 'room']);
+    expect(h.session.state().attached).toBe(true);
+    expect(h.session.state().reconnect).toBeNull();
   });
 
   it('who is here: the members by name with the viewer marked, without the authority, kept current', () => {

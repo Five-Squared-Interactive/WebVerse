@@ -92,8 +92,8 @@ describe('the tier a device starts on', () => {
   });
   it('reads the facts a browser gives: memory, cores, the graphics card, touch', () => {
     const facts = readDeviceFacts({ navigator: { deviceMemory: 4, hardwareConcurrency: 8, maxTouchPoints: 5 } }, 'Mali-G78');
-    expect(facts).toEqual({ memoryGB: 4, cores: 8, renderer: 'Mali-G78', touch: true });
-    expect(readDeviceFacts({ navigator: {} })).toEqual({ touch: false });
+    expect(facts).toEqual({ memoryGB: 4, cores: 8, renderer: 'Mali-G78', touch: true, mobile: false });
+    expect(readDeviceFacts({ navigator: {} })).toEqual({ touch: false, mobile: false });
   });
 });
 

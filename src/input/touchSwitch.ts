@@ -50,8 +50,9 @@ const BUTTON_CSS =
 /** Watches `win` and offers the reload on `doc` when its answer is no longer `startedTouch`. */
 export function offerReloadOnSwitch(
   doc: Document,
-  win: WatchedWindow & { location: { reload(): void } },
+  win: WatchedWindow,
   startedTouch: boolean,
+  loadAgain: () => void,
 ): void {
   watchTouchPrimary(win, (touch) => {
     doc.getElementById(SWITCH_LINE_ID)?.remove();
@@ -63,7 +64,7 @@ export function offerReloadOnSwitch(
     button.type = 'button';
     button.style.cssText = BUTTON_CSS;
     button.textContent = touch ? SWITCH_WORDS.toTouch : SWITCH_WORDS.toMouse;
-    button.addEventListener('click', () => win.location.reload());
+    button.addEventListener('click', () => loadAgain());
     line.appendChild(button);
     doc.body.appendChild(line);
   });

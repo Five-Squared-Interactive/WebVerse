@@ -82,12 +82,13 @@ function glb(images: Array<[number, number]>, vertices = 1000): Uint8Array {
 
 describe('tiers (test 1)', () => {
   it('each has a ceiling and a budget; an integrated device gets no more than medium’s', () => {
-    expect(memoryProfile('low', true)).toEqual({ ceiling: 1024, budgetBytes: 512 * MB });
+    expect(memoryProfile('low', true)).toEqual({ ceiling: 1024, budgetBytes: 256 * MB });
     expect(memoryProfile('medium', true)).toEqual({ ceiling: 2048, budgetBytes: 1024 * MB });
     expect(memoryProfile('high', true)).toEqual({ ceiling: 0, budgetBytes: 2048 * MB });
     expect(memoryProfile('ultra', true)).toEqual({ ceiling: 0, budgetBytes: 2048 * MB });
     expect(memoryProfile('high', false)).toEqual({ ceiling: 2048, budgetBytes: 1024 * MB });
-    expect(memoryProfile('low', false)).toEqual({ ceiling: 1024, budgetBytes: 512 * MB });
+    expect(memoryProfile('high', false, false, true)).toEqual({ ceiling: 2048, budgetBytes: 512 * MB });
+    expect(memoryProfile('low', false)).toEqual({ ceiling: 1024, budgetBytes: 256 * MB });
   });
 });
 

@@ -42,6 +42,19 @@ export const FRAME_PAGE = 'frame.html';
  * frame without the word, or a frame opened by itself, shows the button as it always has.
  */
 export const WRAPPED_WORD = '?bar=1';
+/** The words that start a frame's page in WebGL2: for VR, which presents only there, or because WebGPU failed. */
+export type FrameWord = 'vr=again' | 'engine=webgl2';
+/** The word that holds a frame's page to one quality tier for the visit (settings/quality.ts reads it), or null. */
+export function qualityWord(search: string): string | null {
+  const asked = new URLSearchParams(search).get('quality');
+  return asked === 'low' || asked === 'medium' || asked === 'high' || asked === 'ultra' ? `quality=${asked}` : null;
+}
+/** A frame's address with `word` in it, its world and everything after `#` kept as they are. */
+export function frameWith(frameUrl: string, word: string): string {
+  const at = frameUrl.indexOf('#');
+  const before = at < 0 ? frameUrl : frameUrl.slice(0, at);
+  return `${before}${before.includes('?') ? '&' : '?'}${word}${at < 0 ? '' : frameUrl.slice(at)}`;
+}
 /**
  * A world frame's sandbox. It keeps its own origin (the client does not
  * start without one) and may lock the pointer. It may not navigate the page

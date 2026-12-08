@@ -660,6 +660,9 @@ function parseMetadata(
     }
     metadata.controlFlags = flags as VemlControlFlags;
   }
+  // A 3.x document's own defaults for VR are 3.0's (no stick motion, no ray on the left hand), which are not
+  // 4.0's: what it left unsaid is written in, so it behaves as it always did.
+  metadata.controlFlags = { joystickMotion: false, leftVrPointer: 'none', ...(metadata.controlFlags ?? {}) };
   metadata.synchronizationServices = childrenNamed(el, 'synchronizationservice').map(
     (svc, i) => {
       sink.checkAttributes(

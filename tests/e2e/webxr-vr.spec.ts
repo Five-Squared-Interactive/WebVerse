@@ -123,6 +123,9 @@ async function teleportAndSettle(page: Page, x: number, groundY: number, z: numb
   );
 }
 
+/** A place in the scene, as the headset's own coordinates name it: the same, with z the other way. */
+const inHeadset = (scene: { x: number; y: number; z: number }): { x: number; y: number; z: number } => ({ x: scene.x, y: scene.y, z: -scene.z });
+
 test.describe('Story 5.4 — IWER synthetic immersive-vr sessions (Epic 5 automation)', () => {
   test.beforeEach(async ({ page }) => {
     await installIwer(page);
@@ -323,8 +326,12 @@ test.describe('Story 5.4 — IWER synthetic immersive-vr sessions (Epic 5 automa
     // product's pose→ray world alignment/handedness is correct, pickPortal hits
     // the portal and the trigger navigates to portal-b (the SAME shared history
     // the desktop portal uses).
+    // The emulator is posed in the headset's coordinates, where forward is minus z; the scene's forward is plus
+    // z. A place in the scene is the same place in the headset's coordinates with its z the other way (inHeadset).
+    // Aiming at the portal's place as the headset names it is what a visitor's hand does; before the pose was
+    // taken across with that mirror, this test aimed at the scene's numbers unchanged and passed for that reason.
     const controllerPos = { x: 0.2, y: 1.4, z: 0 };
-    const portalPos = { x: 0, y: 1.5, z: -6 };
+    const portalPos = inHeadset({ x: 0, y: 1.5, z: -6 });
     const aim = await lookRotationQuat(page, controllerPos, portalPos);
     await setControllerPose(page, 'right', controllerPos, aim);
     await advanceFrames(page, 6); // focus the portal
@@ -354,7 +361,7 @@ test.describe('Story 5.4 — IWER synthetic immersive-vr sessions (Epic 5 automa
     // LEFT hand = teleport (per-hand config: left teleport, right ui). Aim DOWN-
     // and-forward at a floor point ~(0,0,-4).
     const controllerPos = { x: -0.2, y: 1.4, z: 0 };
-    const groundTarget = { x: 0, y: 0, z: -4 };
+    const groundTarget = inHeadset({ x: 0, y: 0, z: -4 });
     const aimGround = await lookRotationQuat(page, controllerPos, groundTarget);
     await setControllerPose(page, 'left', controllerPos, aimGround);
     await advanceFrames(page, 6);
@@ -369,7 +376,7 @@ test.describe('Story 5.4 — IWER synthetic immersive-vr sessions (Epic 5 automa
     // Now aim at the SKY (up) — no walkable mesh there (ground meshes ONLY; a
     // color background has no mesh) → NO teleport target, feet unchanged.
     const restPos = await feet(page);
-    const skyTarget = { x: 0, y: 40, z: -4 };
+    const skyTarget = inHeadset({ x: 0, y: 40, z: -4 });
     const aimSky = await lookRotationQuat(page, controllerPos, skyTarget);
     await setControllerPose(page, 'left', controllerPos, aimSky);
     await advanceFrames(page, 6);

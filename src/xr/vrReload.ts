@@ -76,9 +76,28 @@ export function reloadForVr(win: { document: Document; location: { href: string;
   setTimeout(done, giveUpMs);
 }
 
-/** The load asked for: the word comes off the address, and the button is armed. */
+/**
+ * The first press on WebGPU under a host. The host made this page and would take one that loaded itself again
+ * for a document it did not start, so the page asks (`ask`, false when there is nobody to) and the host makes it
+ * again in WebGL2 (host/loadAgain.ts). The line goes when this page does, at once when nobody was asked, or
+ * after `giveUpMs`.
+ */
+export function askHostForVr(doc: Document, ask: () => boolean, giveUpMs = 10_000): void {
+  const note = say(doc, VR_WORDS.getting);
+  const done = (): void => {
+    if (note.textContent === VR_WORDS.getting) note.remove();
+  };
+  if (!ask()) return done();
+  setTimeout(done, giveUpMs);
+}
+
+/** The load asked for: the word comes off the address where the page may rewrite it, and the button is armed. */
 export function armed(win: Window): void {
-  win.history.replaceState(win.history.state, '', withoutVrAgain(win.location.href));
+  try {
+    win.history.replaceState(win.history.state, '', withoutVrAgain(win.location.href));
+  } catch {
+    // A page with no rights may not rewrite its address. Its host wrote the word there and makes each page afresh.
+  }
   showArmed(win.document);
 }
 

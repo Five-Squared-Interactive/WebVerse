@@ -214,18 +214,18 @@ export const STRINGS = {
 
   // A Blender file.
   /** Said from the moment Blender's window opens. `name` is the file. */
-  blendConverting: (name: string) => `Blender is converting ${name === '' ? 'your file' : name} in its own window. When it says it is ready, press Open it.`,
+  blendConverting: (name: string) => `Converting ${name === '' ? 'your file' : name} in the converter window. When it says it is ready, press Open it.`,
   /** The press that brings the converted file here. */
   blendTake: 'Open it',
   blendNotReady: 'It is not ready yet.',
   /** The window has to be opened by a press: `name` is the file, empty when it has none to show. */
-  blendBlocked: (name: string) => `${name === '' ? 'Your file' : name} is ready. Blender converts it in a small window of its own.`,
-  blendOpen: 'Open the Blender window',
+  blendBlocked: (name: string) => `${name === '' ? 'Your file' : name} is ready. The converter does its work in a small window of its own.`,
+  blendOpen: 'Open the converter',
   blendNotHere: 'Blender files are not set up here. Choose a .skp, .glb, .fbx, .obj or .dae file.',
   blendLost: 'The converted file could not be found. Choose the Blender file again.',
   /** Blender's own window said the conversion failed. Why is said there, in Blender's words, and not here. */
-  blendFailed: 'Blender could not convert that file. Its window says what went wrong.',
+  blendFailed: 'The converter could not convert that file. Its window says what went wrong.',
   /** Blender's window has said nothing for a while. */
-  blendClosed: 'The Blender window was closed, or stopped, before it finished.',
+  blendClosed: 'The converter window was closed, or stopped, before it finished.',
   blendAgain: 'Convert it again',
 } as const;

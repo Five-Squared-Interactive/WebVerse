@@ -75,6 +75,8 @@ export type FrameMessage =
   | { type: 'import'; state: ImportState; vr?: true }
   | { type: 'walking'; on: boolean }
   | { type: 'dragging' }
+  | { type: 'again'; vr?: true; webgl2?: true }
+  | { type: 'bar'; action: 'back' | 'forward' | 'reload' | 'home' }
   | { type: 'place'; fragment: string };
 
 /** Whether `value` is a place a message may carry. */
@@ -102,6 +104,11 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
     if (type === 'place') return isPlace(fragment) ? { type, fragment } : null;
     if (type === 'ready') return { type };
     if (type === 'dragging') return { type };
+    if (type === 'bar') {
+      const action = fields.action;
+      return action === 'back' || action === 'forward' || action === 'reload' || action === 'home' ? { type, action } : null;
+    }
+    if (type === 'again') return vr === true ? { type, vr } : fields.webgl2 === true ? { type, webgl2: true } : { type };
     if (type === 'status') {
       if (!(state === 'loading' || state === 'entered' || state === 'failed') || !isAddress(url)) return null;
       // A reason is one of two words or it is not there: no text of the frame's own rides in on it.
@@ -122,7 +129,7 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
 
 /** The text a message carries, in characters: what a frame is charged for sending it. */
 export function frameMessageSize(message: FrameMessage): number {
-  if (message.type === 'ready' || message.type === 'import' || message.type === 'walking' || message.type === 'dragging') return 0;
+  if (message.type === 'ready' || message.type === 'import' || message.type === 'walking' || message.type === 'dragging' || message.type === 'again' || message.type === 'bar') return 0;
   if (message.type === 'place') return message.fragment.length;
   return message.type === 'title' ? message.title.length : message.url.length;
 }

@@ -56,7 +56,7 @@ export interface StageAction {
 }
 
 // With the sticks shown, the card sits at the top under the menu button, ending above the highest touch button.
-const CSS = `[data-webverse-import]{position:fixed;z-index:29;left:12px;bottom:12px;width:min(360px,calc(100vw - 24px));box-sizing:border-box;padding:14px 16px;border-radius:10px;background:rgba(20,20,24,.92);color:#fff;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5)}[data-webverse-import] h3{margin:0 0 6px;font-size:15px;font-weight:600}[data-webverse-import] p{margin:4px 0;opacity:.9}[data-webverse-import] ul{margin:6px 0;padding-left:18px}[data-webverse-import] li{margin:2px 0;overflow-wrap:anywhere}[data-webverse-import-actions]{display:flex;gap:8px;margin-top:10px}[data-webverse-import] button{flex:1;padding:7px 9px;font:inherit;color:#fff;cursor:pointer;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);border-radius:6px}[data-webverse-import] button[disabled]{opacity:.5;cursor:default}[data-webverse-import-note]{font-size:12px;opacity:.7;margin-top:8px}[data-webverse-touch] [data-webverse-import]{top:64px;bottom:auto;max-height:calc(100vh - 400px);overflow-y:auto}`;
+const CSS = `[data-webverse-import]{position:fixed;z-index:29;left:12px;bottom:12px;width:min(360px,calc(100vw - 24px));box-sizing:border-box;padding:14px 16px;border-radius:10px;background:rgba(20,20,24,.92);color:#fff;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5)}[data-webverse-import] h3{margin:0 0 6px;font-size:15px;font-weight:600}[data-webverse-import] p{margin:4px 0;opacity:.9}[data-webverse-import] ul{margin:6px 0;padding-left:18px}[data-webverse-import] li{margin:2px 0;overflow-wrap:anywhere}[data-webverse-import-actions]{display:flex;gap:8px;margin-top:10px}[data-webverse-import] button{flex:1;padding:7px 9px;font:inherit;color:#fff;cursor:pointer;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);border-radius:6px}[data-webverse-import] button[disabled]{opacity:.5;cursor:default}[data-webverse-import-note]{font-size:12px;opacity:.7;margin-top:8px}[data-webverse-import-details]{margin-top:8px;font-size:12px;opacity:.8}[data-webverse-import-details] summary{cursor:pointer}[data-webverse-import-details] pre{margin:6px 0 0;max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.35 ui-monospace,monospace}[data-webverse-touch] [data-webverse-import]{top:64px;bottom:auto;max-height:calc(100vh - 400px);overflow-y:auto}`;
 
 let current: StagedWorld | undefined;
 let card: HTMLElement | undefined;
@@ -69,8 +69,12 @@ function ensureStyle(doc: Document): void {
   doc.head.appendChild(style);
 }
 
-/** The stage's card: one at a time, replaced whole; `closed` takes it away. */
-export function showStage(doc: Document, state: StageState, title = '', lines: string[] = [], actions: StageAction[] = [], note?: string): void {
+/**
+ * The stage's card: one at a time, replaced whole; `closed` takes it away.
+ * `details`: lines kept folded under "Details" until asked for, for what a
+ * program said that a visitor need not read.
+ */
+export function showStage(doc: Document, state: StageState, title = '', lines: string[] = [], actions: StageAction[] = [], note?: string, details: readonly string[] = []): void {
   card?.remove();
   card = undefined;
   if (state === 'closed') return;
@@ -108,6 +112,16 @@ export function showStage(doc: Document, state: StageState, title = '', lines: s
     p.setAttribute('data-webverse-import-note', '');
     p.textContent = note;
     el.appendChild(p);
+  }
+  if (details.length > 0) {
+    const fold = doc.createElement('details');
+    fold.setAttribute('data-webverse-import-details', '');
+    const summary = doc.createElement('summary');
+    summary.textContent = 'Details';
+    const said = doc.createElement('pre');
+    said.textContent = details.join('\n');
+    fold.append(summary, said);
+    el.appendChild(fold);
   }
   doc.body.appendChild(el);
   card = el;

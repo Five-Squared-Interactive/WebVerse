@@ -15,6 +15,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createRendezvous, type Rendezvous } from '@fivesqd/worldsync/hosts/rendezvous';
+import { createInstanceHost, type InstanceHost } from '@fivesqd/worldsync/hosts/instance';
 import { createWorldsyncSession, type WebSocketLike, type WorldsyncSession } from '../../src/net/worldsyncSession';
 import type { NetEntityBridge, NetMirrorSpec } from '../../src/net/mirrorBridge';
 import {
@@ -351,6 +352,52 @@ describe('joining through a rendezvous (#404 tests 4-5, in-process)', () => {
   // A private room's ticket lapses (ten minutes), and the proxy cuts an idle
   // holder at about the same age. The re-attach must carry a fresh ticket, or
   // the rendezvous refuses the holder and the next visitor opens a second room.
+  it('a holder that was away, alone, and comes back to find the room held by another joins that room', async () => {
+    const { open, servers } = rendezvousNetwork();
+    const a = visitor(open, 'a', { reattachMs: 150 });
+    await until(() => a.session.state().attached, 'a holds, alone');
+    servers[0]!.close();
+    await until(() => a.lines.some((l) => /lost the rendezvous/.test(l)), 'a to notice');
+    const b = visitor(open, 'b');
+    await until(() => b.lines.some((l) => /this tab holds the room/.test(l)), 'b to hold the room a was away from');
+    await until(
+      () => {
+        a.session.tick(150);
+        b.session.tick(150);
+        return a.lines.some((l) => /connected directly/.test(l)) && a.session.state().peers.length === 1 && b.session.state().peers.length === 1;
+      },
+      `a to join b's room, each drawing the other
+--- a
+${a.lines.join('\n')}
+--- b
+${b.lines.join('\n')}`,
+    );
+    expect(a.lines.some((l) => /another tab holds this room now; this one was empty, so it joins that one/.test(l))).toBe(true);
+    a.session.dispose();
+    b.session.dispose();
+  });
+
+  it('a holder that comes back with people still in its room keeps it: they are not dropped for a room they never chose', async () => {
+    const { open, servers } = rendezvousNetwork();
+    const a = visitor(open, 'a', { reattachMs: 150 });
+    await until(() => a.session.state().attached, 'a holds');
+    const c = visitor(open, 'c');
+    await until(() => c.session.state().attached && a.session.state().roster.length >= 3, 'c joined a');
+    servers[0]!.close();
+    await until(() => a.lines.some((l) => /lost the rendezvous/.test(l)), 'a to notice');
+    const d = visitor(open, 'd');
+    await until(() => d.lines.some((l) => /this tab holds the room/.test(l)), 'd to open a second room');
+    await until(() => a.lines.some((l) => /another tab holds this room now/.test(l)), 'a to be told');
+    await settle();
+    expect(a.lines.some((l) => /this one was empty/.test(l))).toBe(false);
+    expect(a.session.state().attached).toBe(true);
+    expect(c.session.state().attached).toBe(true);
+    expect(a.session.state().roster).toEqual(c.session.state().roster);
+    a.session.dispose();
+    c.session.dispose();
+    d.session.dispose();
+  });
+
   it('a holder of a private room re-attaches on a fresh ticket', async () => {
     let issued = 0;
     const live = new Set<string>();
@@ -713,6 +760,55 @@ describe('handing the room on when its holder leaves (#277)', () => {
     }
   });
 
+  it('the holder’s page is gone and the rendezvous still counts it: the others are sent back to it once, then re-form the room and see each other', async () => {
+    answerers.clear();
+    // A rendezvous that gives a holder a fifth of a second to answer an offer it was sent, looked at often.
+    const { open, servers, rv } = rendezvousNetwork({ answerTimeoutMs: 200, answerCheckMs: 20 });
+    const time = protocolClock();
+    const made: Array<{ session: WorldsyncSession }> = [];
+    const join = (tag: string, x: number) => {
+      const p = person(open, tag, x, time.deps);
+      made.push(p);
+      return p;
+    };
+    try {
+      const a = join('ann', 1);
+      await until(() => a.session.state().attached, 'ann holds');
+      const b = join('bo', 2);
+      await until(() => b.session.state().attached, 'bo joined');
+      const c = join('cy', 3);
+      await run([a, b, c], () => c.session.state().attached && b.bridge.names().includes('cy') && c.bridge.names().includes('bo'), 'everyone drawn', () => time.frame());
+      b.lines.length = 0;
+      c.lines.length = 0;
+
+      // Ann's phone suspends her tab: her page hears and says nothing more, on any channel or to the rendezvous,
+      // and her connection to the rendezvous stays open, so it still counts her as the holder.
+      for (const p of answerers) for (const ch of p.received) ch.dead = true;
+      servers[0]!.peer = null;
+      expect(rv.stats().attachments).toBe(1);
+
+      await run(
+        [c, b],
+        () =>
+          [b, c].filter((p) => p.lines.some((l) => /this tab holds the room/.test(l))).length === 1 &&
+          [b, c].filter((p) => p.lines.some((l) => /connected directly to the room/.test(l))).length === 1 &&
+          b.session.state().attached &&
+          c.session.state().attached,
+        `one of bo and cy to hold and the other to join, with ann frozen
+--- bo
+${b.lines.join('\n')}
+--- cy
+${c.lines.join('\n')}`,
+        () => time.frame(),
+      );
+      await run([b, c], () => c.bridge.names().includes('bo') && b.bridge.names().includes('cy'), 'each drawn in the other’s tab', () => time.frame());
+      // Ann is no longer counted: one holder, and it is not her.
+      expect(servers[0]!.closed).toBe(true);
+    } finally {
+      for (const p of made) p.session.dispose();
+    }
+  });
+
   it('a holder whose tab is hidden is never taken for gone, and the check costs at most two small frames a second each way', async () => {
     answerers.clear();
     const { open } = rendezvousNetwork();
@@ -805,6 +901,118 @@ describe('handing the room on when its holder leaves (#277)', () => {
 // A private room keeps its members admitted (protocol §4.2.1, Staying
 // admitted): every member stays attached to the rendezvous, which asks
 // again about each one and tells the holder who left.
+// A standing room: a process on a server holds it, and no visitor does. If that process stops and starts again
+// (a crash the box restarts, a deploy), nobody reloads anything: each visitor's own session climbs its ladder, finds
+// the room again, and everyone is drawn for everyone once more.
+describe('a standing room that stops and starts again (#1058)', () => {
+  function standingRoom() {
+    let accept: ((s: ServerEnd) => void) | null = null;
+    let host: InstanceHost | null = null;
+    const start = (): void => {
+      host = createInstanceHost({
+        server: { on: (_e: 'connection', h: (s: never) => void) => void (accept = h as unknown as (s: ServerEnd) => void) },
+        session: 'living-room',
+        snapshotFrom: 'https://worlds.test/room/index.veml',
+      });
+    };
+    const stop = (): void => {
+      host?.close();
+      host = null;
+      accept = null;
+    };
+    const open = (): WebSocketLike => {
+      const server = new ServerEnd();
+      const client = new ClientEnd(server);
+      server.peer = client;
+      queueMicrotask(() => {
+        // Nothing listens while the room is down: the connection is refused, as a closed port refuses it.
+        if (accept === null) return client.remoteClosed();
+        accept(server);
+        client.fire('open', {});
+      });
+      return client;
+    };
+    start();
+    return { open, start, stop, host: () => host };
+  }
+  function person(open: () => WebSocketLike, tag: string, x: number) {
+    const lines: string[] = [];
+    const said: string[] = [];
+    const drawn = new Map<string, string>();
+    class Bridge extends MiniBridge {
+      override createMirror(spec: NetMirrorSpec): boolean {
+        if (!super.createMirror(spec)) return false;
+        drawn.set(spec.id, spec.tag ?? '');
+        return true;
+      }
+      override deleteMirror(id: string): boolean {
+        drawn.delete(id);
+        return super.deleteMirror(id);
+      }
+    }
+    const log = { info: (m: string) => lines.push(m), warn: (m: string) => lines.push(`WARN ${m}`), error: (m: string) => lines.push(`ERROR ${m}`), debug: () => undefined };
+    const session = createWorldsyncSession({
+      declaration: { type: 'worldsync', address: 'wss://room.test/', id: 'main', session: 'living-room' } as never,
+      bridge: new Bridge(),
+      pose: () => ({ position: { x, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } }),
+      tag,
+      log: log as never,
+      say: (kind) => said.push(kind),
+      openSocket: (url) => openRendezvousAware(url, { session: 'living-room', openSocket: open, createPeerConnection, log: log as never }),
+    });
+    return { session, lines, said, names: () => [...drawn.values()].sort() };
+  }
+  const frames = async (who: Array<{ session: WorldsyncSession }>, cond: () => boolean, what: string): Promise<number> => {
+    let ms = 0;
+    await until(
+      () => {
+        for (const p of who) p.session.tick(100);
+        ms += 100;
+        return cond();
+      },
+      what,
+      15_000,
+    );
+    return ms;
+  };
+
+  it('each visitor finds it again by itself, and they see each other, with no reload and a plain word while it is away', async () => {
+    const room = standingRoom();
+    const ann = person(room.open, 'ann', 1);
+    const bo = person(room.open, 'bo', 2);
+    try {
+      await frames([ann, bo], () => ann.names().includes('bo') && bo.names().includes('ann'), 'each to draw the other');
+      // No visitor holds this room, and none went near a peer connection for it.
+      expect(ann.lines.some((l) => /this tab holds the room/.test(l))).toBe(false);
+      expect(bo.lines.some((l) => /this tab holds the room/.test(l))).toBe(false);
+
+      room.stop();
+      await frames([ann, bo], () => ann.said.includes('reconnecting') && bo.said.includes('reconnecting'), 'each to be told the connection is lost');
+      // Down for a while: they keep asking, and nothing throws.
+      await frames([ann, bo], () => (ann.session.state().reconnect?.attempt ?? 0) >= 2, 'a second attempt while the room is still down');
+      expect(ann.session.state().attached).toBe(false);
+
+      room.start();
+      const ms = await frames(
+        [ann, bo],
+        () => ann.session.state().attached && bo.session.state().attached && ann.names().includes('bo') && bo.names().includes('ann'),
+        `each back in the room and drawing the other\n--- ann\n${ann.lines.join('\n')}\n--- bo\n${bo.lines.join('\n')}`,
+      );
+      // Within the ladder's top rung of when the room came back.
+      expect(ms).toBeLessThanOrEqual(31_000);
+      expect(ann.said.filter((k) => k === 'back')).toHaveLength(1);
+      expect(bo.said.filter((k) => k === 'back')).toHaveLength(1);
+      // One of each in the new room: nobody is drawn twice, and nobody is left over from the old one.
+      expect(ann.names()).toEqual(['bo']);
+      expect(bo.names()).toEqual(['ann']);
+    } finally {
+      ann.session.dispose();
+      bo.session.dispose();
+      room.stop();
+    }
+  });
+});
+
 describe('staying admitted in a private room (#897)', () => {
   const ROOM = 'private.room';
   /** A rendezvous that admits `ticket-<name>` while `allowed` has the name, asking again every 40 ms. */

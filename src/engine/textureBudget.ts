@@ -32,18 +32,35 @@ export interface MemoryProfile {
 }
 
 const TIERS: Record<QualityTier, MemoryProfile> = {
-  low: { ceiling: 1024, budgetBytes: 512 * MB },
+  low: { ceiling: 1024, budgetBytes: 256 * MB },
   medium: { ceiling: 2048, budgetBytes: 1024 * MB },
   high: { ceiling: 0, budgetBytes: 2048 * MB },
   ultra: { ceiling: 0, budgetBytes: 2048 * MB },
 };
 
-/** The tier's profile; a device not known to have its own graphics card gets no more than medium's. */
-export function memoryProfile(tier: QualityTier, ownCard: boolean): MemoryProfile {
+/** The most a small device may hold on its card, whatever it draws at: a phone's tab is ended long before a gigabyte. */
+const SMALL_BUDGET_BYTES = 512 * MB;
+/** The largest side of a texture on a standalone headset: its two eye buffers take what a phone's screen does several times over. */
+const HEADSET_CEILING = 1024;
+
+/** What a w×h picture takes on the card unpacked: four bytes a pixel, and a third more for its smaller copies. */
+export const onCardBytes = (w: number, h: number): number => Math.round((w * h * 4 * 4) / 3);
+
+/**
+ * The tier's profile. A device not known to have its own graphics card gets no more than medium's: its card's
+ * memory may be the computer's own, and this page cannot always tell (WebGPU names a card only by an architecture,
+ * so a strong card of its own can look no different). Of those, a small device (settings/quality.ts) gets half a
+ * gigabyte at most, and a standalone headset, which is one, a lower ceiling still.
+ */
+export function memoryProfile(tier: QualityTier, ownCard: boolean, headset = false, small = headset): MemoryProfile {
   const p = TIERS[tier];
   if (ownCard) return { ...p };
   const m = TIERS.medium;
-  return { ceiling: p.ceiling === 0 ? m.ceiling : Math.min(p.ceiling, m.ceiling), budgetBytes: Math.min(p.budgetBytes, m.budgetBytes) };
+  const ceiling = p.ceiling === 0 ? m.ceiling : Math.min(p.ceiling, m.ceiling);
+  return {
+    ceiling: headset ? Math.min(ceiling, HEADSET_CEILING) : ceiling,
+    budgetBytes: Math.min(p.budgetBytes, small || headset ? SMALL_BUDGET_BYTES : m.budgetBytes),
+  };
 }
 
 interface Decodes {

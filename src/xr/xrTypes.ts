@@ -44,6 +44,11 @@ export interface XrInputFrame {
   rightStick: { x: number; y: number };
   trigger: boolean;
   grip: boolean;
+  /**
+   * What the pressing hand points at, by its id, or null for nothing: a trigger or a grip is a press on it, as a
+   * click on a screen is a press on what is under the pointer. Left out, nothing.
+   */
+  entity?: string | null;
 }
 
 /**
@@ -55,9 +60,20 @@ export interface XrInputFrame {
  * head-above-floor offset); `onEntered`/`onExited` let `main.ts` suspend/resume
  * the desktop first-person controller and teleport its feet to the exit pose.
  */
+/** The bar, for a visitor in a headset: what it names, and where a press on it goes. */
+export interface XrBar {
+  /** There is a home base to go to. */
+  home: boolean;
+  title(): string;
+  address(): string;
+  act(action: 'back' | 'forward' | 'reload' | 'home'): void;
+}
+
 export interface XrSessionOptions {
   /** The active Babylon Scene — opaque to the core face; the chunk casts it. */
   scene: unknown;
+  /** The bar drawn in the headset (vrPanelController.ts). Left out, no panel is offered. */
+  bar?: XrBar;
   /** Read at enter time: the visitor's current FEET position (the controller's feet). */
   getFeetPosition(): XrVec3;
   /** Fired once the immersive-vr session is live (main.ts suspends desktop tick). */
@@ -128,6 +144,8 @@ export interface XrSessionOptions {
   pickEntityAlongRay?(ray: unknown): string | null;
   /** Run that entity's on-click, as a desktop click does. */
   clickEntity?(id: string): void;
+  /** Whether a press on that entity does anything: a hand's ray is drawn only at such a thing. */
+  canActOn?(id: string): boolean;
   /**
    * Teleport the desktop controller/rig FEET to a ground point
    * (`firstPersonController.teleportFeet`). The chunk re-bases the XR camera

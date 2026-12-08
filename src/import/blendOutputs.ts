@@ -21,7 +21,7 @@ type Report = BlenderExport['report'] & {
 
 export function blenderOutputs(files: Readonly<Record<string, Uint8Array>>): BlenderExport & { portals: Uint8Array[]; speakers: Uint8Array[] } {
   const glb = files[BLENDER_OUT_GLB];
-  if (!glb) throw new Error('Blender wrote no glb: the export did not finish. Its output is in the report above.');
+  if (!glb) throw new Error('The converter wrote no model: it did not finish.');
   const reportBytes = files[BLENDER_OUT_REPORT];
   const report = (reportBytes ? JSON.parse(new TextDecoder().decode(reportBytes)) : {}) as Report;
   const byPath = (p: string | undefined): Uint8Array | undefined => (p ? files[p] : undefined);

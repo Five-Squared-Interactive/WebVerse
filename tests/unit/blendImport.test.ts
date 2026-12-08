@@ -10,6 +10,7 @@
  * input.
  */
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { classifyImport } from '../../src/import/importFiles';
 import { handBackUrl, isHandBack, isolatedUrl, isIsolationRequest, plainUrl } from '../../src/import/isolation';
 import { stashOpenedWorld, stashPendingImport, takeOpenedWorld, takePendingImport, type PendingStore } from '../../src/import/pendingImport';
@@ -156,6 +157,16 @@ describe('blenderOutputs: what Blender wrote becomes the converter’s input', (
   });
 
   it('no glb means Blender failed, and says so', () => {
-    expect(() => blenderOutputs({ '/out/report.json': bytes('{}') })).toThrow(/glb/);
+    expect(() => blenderOutputs({ '/out/report.json': bytes('{}') })).toThrow(/wrote no model/);
+  });
+});
+
+describe("the file's own Python", () => {
+  const page = readFileSync(new URL('../../src/import/blendImport.ts', import.meta.url), 'utf8');
+
+  it('the page does not name the file to the runner, which would open it before the script does', () => {
+    const run = page.slice(page.indexOf('result = await runner.run({'), page.indexOf('onLine:'));
+    expect(run).toContain('code,');
+    expect(run).not.toContain('blendFile');
   });
 });

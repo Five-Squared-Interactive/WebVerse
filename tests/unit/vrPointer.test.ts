@@ -13,6 +13,7 @@ import { Scene } from '@babylonjs/core/scene';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Ray } from '@babylonjs/core/Culling/ray.core';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
+import { StandardMaterial } from '../../src/engine/shaderImports';
 import {
   pickPortal,
   pickGroundPoint,
@@ -49,14 +50,18 @@ describe('resolveVrPointerConfig (Story 5.3 — per-hand modes + defaults)', () 
     });
   });
 
-  it('ABSENT controlFlags → Unity defaults left=none, right=ui (VRRig.cs:569-570)', () => {
-    expect(resolveVrPointerConfig(undefined)).toEqual({ left: 'none', right: 'ui' });
-    expect(resolveVrPointerConfig({})).toEqual({ left: 'none', right: 'ui' });
+  it('a world that says nothing: the left hand teleports and the right points and selects', () => {
+    expect(resolveVrPointerConfig(undefined)).toEqual({ left: 'teleport', right: 'ui' });
+    expect(resolveVrPointerConfig({})).toEqual({ left: 'teleport', right: 'ui' });
+  });
+
+  it('a world that wants no ray on a hand says so, and is heard', () => {
+    expect(resolveVrPointerConfig({ leftVrPointer: 'none' })).toEqual({ left: 'none', right: 'ui' });
   });
 
   it('an UNKNOWN value falls back to that hand default (no throw)', () => {
     expect(resolveVrPointerConfig({ leftVrPointer: 'wobble', rightVrPointer: 'zap' })).toEqual({
-      left: 'none', // left default
+      left: 'teleport', // left default
       right: 'ui', // right default
     });
   });
@@ -218,23 +223,28 @@ describe('VR teleport pointer — ground-only pick + trigger-teleport (Story 5.3
   function bigFloor(scene: Scene): import('@babylonjs/core/Meshes/abstractMesh').AbstractMesh {
     const floor = CreateBox('floor', { width: 40, height: 0.2, depth: 40 }, scene);
     floor.position = new Vector3(0, 0, 10);
+    // A mesh with no material is picked by its bounds alone, which says how far its middle is, not its top.
+    floor.material = new StandardMaterial('floor', scene);
     return floor;
   }
 
-  it('picks a WALKABLE ground point and teleports on the trigger rising edge', () => {
+  it('picks a WALKABLE ground point while the trigger is held, with the real ground pick, and goes there when it is let go', () => {
     const { scene, dispose } = makeScene();
     const floor = bigFloor(scene);
     const rig = makeRig(scene, { left: 'teleport', right: 'none' }, [], [floor]);
     const pointer = createVrPointer(rig.deps);
 
     pointer.update([hand('left', { ...teleAim, trigger: false })]);
+    expect(rig.affordance.teleportShown.left).toBe(false);
+    // Trigger down → the disc, and nobody moved.
+    pointer.update([hand('left', { ...teleAim, trigger: true })]);
     expect(rig.affordance.teleportShown.left).toBe(true);
     expect(rig.teleport).not.toHaveBeenCalled();
-    // Trigger down → teleport ONCE to the ground point.
-    pointer.update([hand('left', { ...teleAim, trigger: true })]);
+    // Let go → there, once, on the floor's top.
+    pointer.update([hand('left', { ...teleAim, trigger: false })]);
     expect(rig.teleport).toHaveBeenCalledTimes(1);
-    // Held → no repeat.
-    pointer.update([hand('left', { ...teleAim, trigger: true })]);
+    expect((rig.teleport.mock.calls[0]![0] as { y: number }).y).toBeCloseTo(0.1, 3);
+    pointer.update([hand('left', { ...teleAim, trigger: false })]);
     expect(rig.teleport).toHaveBeenCalledTimes(1);
     dispose();
   });
@@ -257,7 +267,7 @@ describe('VR teleport pointer — ground-only pick + trigger-teleport (Story 5.3
     const rig = makeRig(scene, { left: 'teleport', right: 'none' }, [], [floor]);
     rig.deps.getWalkableMeshes = walkableSpy as unknown as VrPointerDeps['getWalkableMeshes'];
     const pointer = createVrPointer(rig.deps);
-    pointer.update([hand('left', { ...teleAim })]);
+    pointer.update([hand('left', { ...teleAim, trigger: true })]);
     expect(walkableSpy).toHaveBeenCalled();
     dispose();
   });
@@ -271,6 +281,7 @@ describe('VR pointer — per-hand routing (Story 5.3)', () => {
     const portal = portalCandidate(scene, 6, 'https://host/b.veml', 'To B');
     const floor = CreateBox('floor', { width: 40, height: 0.2, depth: 40 }, scene);
     floor.position = new Vector3(0, 0, 10);
+    floor.material = new StandardMaterial('floor', scene);
     const rig = makeRig(scene, { left: 'ui', right: 'teleport' }, [portal], [floor]);
     const pointer = createVrPointer(rig.deps);
 
@@ -281,6 +292,8 @@ describe('VR pointer — per-hand routing (Story 5.3)', () => {
       hand('right', { origin: { x: 0, y: 2, z: 0 }, direction: { x: 0, y: -1, z: 1 }, trigger: true }),
     ]);
     expect(rig.navigate).toHaveBeenCalledWith('https://host/b.veml');
+    expect(rig.teleport).not.toHaveBeenCalled();
+    pointer.update([hand('left'), hand('right', { origin: { x: 0, y: 2, z: 0 }, direction: { x: 0, y: -1, z: 1 }, trigger: false })]);
     expect(rig.teleport).toHaveBeenCalledTimes(1);
     dispose();
   });
@@ -326,7 +339,6 @@ describe('VR ui pointer — the trigger presses a button the ray hits', () => {
     pointer.update([hand('right', { trigger: false })]);
     expect(clickEntity).not.toHaveBeenCalled();
     pointer.update([hand('right', { trigger: true })]);
-    expect(pickEntity).toHaveBeenCalledTimes(1);
     expect(clickEntity).toHaveBeenCalledTimes(1);
     expect(clickEntity).toHaveBeenCalledWith('button-1');
     // Held: no repeat.

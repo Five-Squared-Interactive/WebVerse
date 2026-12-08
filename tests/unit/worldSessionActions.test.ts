@@ -28,6 +28,7 @@ import {
   EYE_HEIGHT_M,
 } from '../../src/controller/firstPersonController';
 import { createWorldSession, type ActiveView } from '../../src/scene/worldSession';
+import { createScriptInputDispatcher } from '../../src/input/scriptInputDispatcher';
 import type { LocomotionInputSource } from '../../src/input/desktopInput';
 import { HTML_MESSAGES_PER_SECOND } from '../../src/scene/htmlMessageLimit';
 import type { Sandbox, SandboxModule, SandboxOptions } from '../../src/sandbox/sandboxTypes';
@@ -493,6 +494,37 @@ describe('an html entity posts to the bus (test 6)', () => {
     expect(iframe.getAttribute('src')).toBe('about:blank');
     // What the flooding page sent before it ended still fires nothing.
     expect(fired.length).toBe(HTML_MESSAGES_PER_SECOND);
+    session.dispose();
+  });
+});
+
+// The city binds `interact` to its own action and reads `data.entity` to know a tram was pressed
+// (`world.actions.on('block.tap', function (data) { ... Entity.Get(data.entity) ... })`).
+describe('a trigger pulled in a headset at a tram reaches the world as the city binds it', () => {
+  it('the hand’s trigger, pointing at the tram, delivers the bound action with the tram as its entity', async () => {
+    vi.stubGlobal('fetch', routedFetch({ 'index.veml': world40(`<input-binding input="interact" action="block.tap"/>`), 'game.js': '1;' }));
+    const fake = makeActionsSandboxModule(['block.tap']);
+    const session = makeSession(fake.loader);
+    await session.loadWorld('http://worlds.example/w/index.veml');
+    const canvas = { clientWidth: 800, clientHeight: 600, addEventListener: () => undefined, removeEventListener: () => undefined };
+    const d = createScriptInputDispatcher({
+      getWorldInputEvents: () => [],
+      getWorldToken: () => 'w',
+      dispatch: () => undefined,
+      isPointerLocked: () => false,
+      pickEntityAt: () => null,
+      canvas: canvas as never,
+      log: () => undefined,
+      onCoreInput: (input, data, meta) => session.coreInput(input, data, meta),
+    });
+    d.onXrInput({ leftStick: { x: 0, y: 0 }, rightStick: { x: 0, y: 0 }, trigger: true, grip: false, entity: 'tram-hill' });
+    d.drain();
+    expect(fake.state.deliveries).toEqual([{ cbId: DELIVER_CB, args: ['block.tap', expect.objectContaining({ entity: 'tram-hill', button: 0 })], release: false }]);
+    // Aboard, a trigger at nothing still counts: the action arrives with no entity.
+    d.onXrInput({ leftStick: { x: 0, y: 0 }, rightStick: { x: 0, y: 0 }, trigger: false, grip: false });
+    d.onXrInput({ leftStick: { x: 0, y: 0 }, rightStick: { x: 0, y: 0 }, trigger: true, grip: false, entity: null });
+    d.drain();
+    expect(fake.state.deliveries[1]?.args).toEqual(['block.tap', expect.objectContaining({ entity: null })]);
     session.dispose();
   });
 });

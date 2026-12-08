@@ -144,16 +144,30 @@ export interface DeviceFacts {
   renderer?: string;
   /** A touch screen: a phone or a tablet, by its likeliest. */
   touch: boolean;
+  /** The browser offers immersive VR. It answers late, so this is often known only after the page has started. */
+  vr?: boolean;
+  /** The browser says it is a mobile one: by its client hint, else by the `Mobile` token of its name. */
+  mobile?: boolean;
+}
+
+/** The tier a page's address names for this visit (`?quality=low`), for measuring a tier; null for anything else. */
+export function tierFromAddress(search: string): QualityTier | null {
+  const asked = new URLSearchParams(search).get('quality');
+  return (QUALITY_TIERS as readonly string[]).includes(asked ?? '') ? (asked as QualityTier) : null;
 }
 
 /** The facts from a window's navigator, and the renderer string when the engine knows it. */
-export function readDeviceFacts(win: { navigator: { deviceMemory?: number; hardwareConcurrency?: number; maxTouchPoints?: number } }, renderer?: string): DeviceFacts {
+export function readDeviceFacts(
+  win: { navigator: { deviceMemory?: number; hardwareConcurrency?: number; maxTouchPoints?: number; userAgent?: string; userAgentData?: { mobile?: boolean } } },
+  renderer?: string,
+): DeviceFacts {
   const n = win.navigator;
   return {
     ...(typeof n.deviceMemory === 'number' ? { memoryGB: n.deviceMemory } : {}),
     ...(typeof n.hardwareConcurrency === 'number' ? { cores: n.hardwareConcurrency } : {}),
     ...(renderer ? { renderer } : {}),
     touch: (n.maxTouchPoints ?? 0) > 0,
+    mobile: typeof n.userAgentData?.mobile === 'boolean' ? n.userAgentData.mobile : /\bMobile\b/.test(n.userAgent ?? ''),
   };
 }
 
@@ -181,9 +195,28 @@ export function autoTier(d: DeviceFacts): QualityTier {
   return knownOwnCard(d.renderer) ? t : lowerTier(t, 'medium');
 }
 
-/** The highest tier Auto may climb to: where it starts, or high for a card it could not name. */
+/**
+ * A headset that is its own computer: a mobile browser that offers immersive VR and names no graphics card of its
+ * own. Its memory is shared with its system and its card, and it draws two eye buffers several times the size of a
+ * phone's screen, so it is held to less than a computer of the same memory. A headset run from a computer's card
+ * is that computer.
+ *
+ * Offering VR and an unnamed card are not enough: a browser on a desktop computer offers VR whether or not a
+ * headset is plugged in, and WebGPU names a card only by an architecture. What a computer does not share is the
+ * browser saying it is a mobile one, and only its saying so counts.
+ */
+export const standaloneHeadset = (d: DeviceFacts): boolean => d.vr === true && d.mobile === true && !knownOwnCard(d.renderer);
+
+/**
+ * A small device: a mobile browser, a touch screen, or less than 8 GB as the browser tells it (it rounds down and
+ * stops at 8, so a computer of 8 GB or more reads 8). A browser that does not say is not taken for small.
+ */
+export const smallDevice = (d: DeviceFacts): boolean => d.mobile === true || d.touch || (d.memoryGB !== undefined && d.memoryGB < 8);
+
+/** The highest tier Auto may climb to: where it starts, high for a card it could not name, medium for a standalone headset. */
 export function autoCeiling(d: DeviceFacts): QualityTier {
-  return knownOwnCard(d.renderer) ? autoTier(d) : lowerTier(deviceTier(d), 'high');
+  if (knownOwnCard(d.renderer)) return autoTier(d);
+  return lowerTier(deviceTier(d), standaloneHeadset(d) ? 'medium' : 'high');
 }
 
 /** The tier the device's memory, cores and screen suggest, its card aside. */
