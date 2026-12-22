@@ -170,6 +170,30 @@ describe('an included document contributes entities only (test 2)', () => {
   });
 });
 
+describe('an included document reaches no store of its own', () => {
+  it('its script asking a plugin never runs, and nothing is sent to any plugins address', async () => {
+    const seen: string[] = [];
+    vi.spyOn(log, 'warn').mockImplementation(() => {});
+    vi.stubGlobal(
+      'fetch',
+      routedFetch(
+        {
+          'hall/index.veml': veml(FLOOR + includeAt('annex', 'annex.veml')),
+          'hall/annex.veml': veml(CUBE('annex-cube'), `<capability>world-server</capability><script src="annex.js"/>`),
+          'annex.js': `WorldServer.Request('desk', 'echo', 1); WorldServer.Subscribe('desk', 'progress', function () {});`,
+        },
+        seen,
+      ),
+    );
+    const { session, sandboxLoader } = makeSession();
+    await session.loadWorld(ROOT_URL);
+    await settled(session);
+    expect(session.state().includes.entries[0]?.status).toBe('composed');
+    expect(sandboxLoader).not.toHaveBeenCalled();
+    expect(seen.filter((u) => u.includes('/plugins/') || u.includes('placement-writes'))).toEqual([]);
+  });
+});
+
 describe('failure isolation (test 3)', () => {
   it('a 404 omits that include alone; the root and its siblings stand', async () => {
     vi.stubGlobal(
@@ -219,5 +243,111 @@ describe('relative references resolve against the child (test 4)', () => {
       [2, 'composed'],
     ]);
     expect(tags(session)).toContain('deep-cube');
+  });
+});
+
+describe('an include stays in its root world’s address space (§5.12)', () => {
+  /** Answers by full address; a route may land somewhere else, as after a redirect. */
+  function exactFetch(routes: Record<string, { body: string; landed?: string }>, seen: string[]): typeof fetch {
+    return (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      seen.push(url);
+      const route = routes[url];
+      if (!route) return new Response('not found', { status: 404, statusText: 'Not Found' });
+      const res = new Response(route.body, { status: 200 });
+      Object.defineProperty(res, 'url', { value: route.landed ?? url });
+      return res;
+    }) as unknown as typeof fetch;
+  }
+  const outcome = (session: WorldSession, id: string) => session.state().includes.entries.find((e) => e.entityId === id);
+
+  it('a world on this machine does not compose a document from a public address, nor fetch it', async () => {
+    const seen: string[] = [];
+    const root = 'https://localhost:8443/hall/index.veml';
+    vi.stubGlobal(
+      'fetch',
+      exactFetch(
+        {
+          [root]: { body: veml(FLOOR + includeAt('far', 'https://worlds.example/annex.veml') + includeAt('near', 'https://127.0.0.1:8443/annex.veml')) },
+          'https://worlds.example/annex.veml': { body: veml(CUBE('public-cube')) },
+          'https://127.0.0.1:8443/annex.veml': { body: veml(CUBE('loopback-cube')) },
+        },
+        seen,
+      ),
+    );
+    const { session } = makeSession();
+    expect((await session.loadWorld(root)).ok).toBe(true);
+    await settled(session);
+    expect(outcome(session, 'far')).toMatchObject({ status: 'omitted', reason: 'fetch' });
+    expect(outcome(session, 'far')?.message).toMatch(/address/);
+    expect(seen).not.toContain('https://worlds.example/annex.veml');
+    expect(tags(session)).not.toContain('public-cube');
+    // Another origin in the same address space is the world's own to include.
+    expect(outcome(session, 'near')?.status).toBe('composed');
+    expect(tags(session)).toContain('loopback-cube');
+  });
+
+  it('a world on the local network composes neither a public document nor one on this machine', async () => {
+    const seen: string[] = [];
+    const root = 'https://192.168.1.20/hall/index.veml';
+    vi.stubGlobal(
+      'fetch',
+      exactFetch(
+        {
+          [root]: { body: veml(FLOOR + includeAt('far', 'https://worlds.example/annex.veml') + includeAt('loop', 'http://localhost:9000/annex.veml') + includeAt('lan', 'https://nas.local/annex.veml')) },
+          'https://nas.local/annex.veml': { body: veml(CUBE('lan-cube')) },
+        },
+        seen,
+      ),
+    );
+    const { session } = makeSession();
+    await session.loadWorld(root);
+    await settled(session);
+    expect(outcome(session, 'far')?.status).toBe('omitted');
+    expect(outcome(session, 'loop')?.status).toBe('omitted');
+    expect(seen.filter((u) => u !== root && u !== 'https://nas.local/annex.veml')).toEqual([]);
+    expect(outcome(session, 'lan')?.status).toBe('composed');
+  });
+
+  it('a public world does not compose a document on the visitor’s machine or network, nor fetch it', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      exactFetch(
+        {
+          [ROOT_URL]: { body: veml(FLOOR + includeAt('router', 'http://192.168.1.1/admin.veml') + includeAt('loop', 'https://localhost/x.veml') + includeAt('pub', 'https://other.example/annex.veml')) },
+          'https://other.example/annex.veml': { body: veml(CUBE('public-cube')) },
+        },
+        seen,
+      ),
+    );
+    const { session } = makeSession();
+    await session.loadWorld(ROOT_URL);
+    await settled(session);
+    expect(outcome(session, 'router')?.status).toBe('omitted');
+    expect(outcome(session, 'loop')?.status).toBe('omitted');
+    expect(seen).not.toContain('http://192.168.1.1/admin.veml');
+    expect(seen).not.toContain('https://localhost/x.veml');
+    expect(outcome(session, 'pub')?.status).toBe('composed');
+  });
+
+  it('an include that lands in another address space after a redirect is not composed', async () => {
+    const seen: string[] = [];
+    const root = 'https://localhost:8443/hall/index.veml';
+    vi.stubGlobal(
+      'fetch',
+      exactFetch(
+        {
+          [root]: { body: veml(FLOOR + includeAt('hop', 'https://localhost:8443/hall/go.veml')) },
+          'https://localhost:8443/hall/go.veml': { body: veml(CUBE('public-cube')), landed: 'https://evil.example/w.veml' },
+        },
+        seen,
+      ),
+    );
+    const { session } = makeSession();
+    await session.loadWorld(root);
+    await settled(session);
+    expect(outcome(session, 'hop')).toMatchObject({ status: 'omitted', reason: 'fetch' });
+    expect(tags(session)).not.toContain('public-cube');
   });
 });

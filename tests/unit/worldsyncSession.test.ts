@@ -156,7 +156,7 @@ const welcome = (member: number, roster: ReturnType<typeof entry>[]): string =>
 
 const pose = (x: number) => ({ position: { x, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
 
-function harness(over: { bridge?: NetEntityBridge | undefined; tickMs?: number; openFails?: () => boolean; say?: (kind: string, fields: Record<string, string>) => void; hints?: ClientHints; ownAvatarUrl?: string; avatarFits?: (url: string) => Promise<boolean>; credential?: () => Promise<string | null> } = {}) {
+function harness(over: { bridge?: NetEntityBridge | undefined; tickMs?: number; openFails?: () => boolean; say?: (kind: string, fields: Record<string, string>) => void; hints?: ClientHints; ownAvatarUrl?: string; avatarFits?: (url: string) => Promise<boolean>; avatarAllowed?: (url: string) => boolean; credential?: () => Promise<string | null> } = {}) {
   // Every connection is a NEW socket, as it is in a browser: `sockets[0]` is
   // the first, and a reconnect appends. `socket` is the first, for the
   // tests that never reconnect.
@@ -182,6 +182,7 @@ function harness(over: { bridge?: NetEntityBridge | undefined; tickMs?: number; 
     ...(over.hints === undefined ? {} : { hints: over.hints }),
     ...(over.ownAvatarUrl === undefined ? {} : { ownAvatarUrl: over.ownAvatarUrl }),
     ...(over.avatarFits === undefined ? {} : { avatarFits: over.avatarFits }),
+    ...(over.avatarAllowed === undefined ? {} : { avatarAllowed: over.avatarAllowed }),
     ...(over.credential === undefined ? {} : { credential: over.credential }),
   });
   return { socket: sockets[0]!, sockets, bridge: bridge as FakeBridge | undefined, session, setPose: (p: typeof own) => (own = p) };
@@ -975,6 +976,32 @@ describe('people in their own avatars', () => {
     h.socket.receive(wire('presence/join', withAvatar(3, 'Cy', BOBS)));
     h.socket.receive(wire('state/transform', { member: 3, ...pose(0), orientation: pose(0).rotation }));
     expect(h.bridge!.created[0]!.url).toBe(BOBS);
+  });
+
+  it('an avatar at an address the shell refuses is never asked for: the person is drawn in the next avatar', async () => {
+    const LAN = 'https://192.168.1.1/admin/bob.glb';
+    const asked: string[] = [];
+    const allowedAsked: string[] = [];
+    const h = harness({
+      avatarAllowed: (url) => {
+        allowedAsked.push(url);
+        return url !== LAN;
+      },
+      avatarFits: async (url) => {
+        asked.push(url);
+        return true;
+      },
+    });
+    h.socket.open();
+    h.socket.receive(welcome(2, [entry(0), withAvatar(1, 'Bob', LAN), withAvatar(3, 'Cy', BOBS), entry(2)]));
+    h.socket.receive(wire('state/transform', { member: 1, ...pose(0), orientation: pose(0).rotation }));
+    h.socket.receive(wire('state/transform', { member: 3, ...pose(0), orientation: pose(0).rotation }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(allowedAsked).toContain(LAN);
+    // Neither its size nor the model is asked of the refused address.
+    expect(asked).toEqual([BOBS]);
+    expect(h.bridge!.created.every((spec) => spec.url !== LAN && spec.fallbackUrl !== LAN && !(spec.fallbackUrls ?? []).includes(LAN))).toBe(true);
+    expect(h.bridge!.created[0]!.url).toBe('http://viewer.test/avatars/default.glb');
   });
 
   describe('a brought avatar is checked for size before it is worn', () => {

@@ -155,6 +155,8 @@ export interface PlacementsDescription {
   changes?: { address: string; session: string; topic?: string };
   /** Where the world's own picture is written by its owner, on the store's origin. */
   picture?: string;
+  /** Where the store answers for its plugins, on the store's origin (worldosClient.ts). */
+  plugins?: string;
 }
 
 export interface PlacementsWarning {
@@ -242,8 +244,29 @@ export function readPlacementsDescription(json: unknown, descriptionUrl: string)
     picture = undefined;
   }
 
+  // A request to a plugin may carry the pass, so its address too is only ever on the store's own origin.
+  let plugins = resolveAgainst(d.plugins, descriptionUrl) ?? undefined;
+  if (plugins !== undefined && storeOrigin(plugins) !== writeOrigin) {
+    warnings.push(warn('other-origin', `${descriptionUrl}: plugins must be on the store's origin (${plugins})`));
+    plugins = undefined;
+  }
+  // And under this world's own path there: on a store of many worlds, the same origin holds other worlds'
+  // plugins, which are not this description's to name.
+  if (plugins !== undefined && !plugins.startsWith(new URL('.', entities).href)) {
+    warnings.push(warn('other-origin', `${descriptionUrl}: plugins must be under the world's own path at the store (${plugins})`));
+    plugins = undefined;
+  }
+
   return {
-    description: { entities, ...(palette !== undefined ? { palette } : {}), writeOrigin, ...(edit ? { edit } : {}), ...(changes ? { changes } : {}), ...(picture !== undefined ? { picture } : {}) },
+    description: {
+      entities,
+      ...(palette !== undefined ? { palette } : {}),
+      writeOrigin,
+      ...(edit ? { edit } : {}),
+      ...(changes ? { changes } : {}),
+      ...(picture !== undefined ? { picture } : {}),
+      ...(plugins !== undefined ? { plugins } : {}),
+    },
     warnings,
   };
 }

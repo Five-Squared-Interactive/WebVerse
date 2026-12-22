@@ -52,6 +52,8 @@ export interface PassFlowOptions {
   changed?: () => void;
   /** Takes the whole page to an address, for a sign-in made in place; by default the page's own location. */
   navigate?: (url: string) => void;
+  /** Whether the world offers editing to someone signed in. Where it does not, a sign-in is not said to be for editing. */
+  editing?: () => boolean;
 }
 
 /** Where a sign-in made in place comes back to, and what came back from it: this tab's session, read by signin-done.js. */
@@ -74,6 +76,16 @@ export interface PassFlow {
   /** Resolves when nothing is in flight. */
   idle(): Promise<void>;
   dispose(): void;
+  /**
+   * Set when the pass comes from the page around this frame, which asks the world's host for it. The store then
+   * vouches only for a frame that asks with that pass, so before there is one an unvouched store is a sign-in.
+   */
+  readonly fromHost?: boolean;
+  /**
+   * Told that the store refused a request for want of standing (401 or 403). A flow that cannot sign the visitor
+   * in itself asks whoever can then, and not before.
+   */
+  refused?(): void;
 }
 
 export function createPassFlow(o: PassFlowOptions): PassFlow {
@@ -141,7 +153,7 @@ export function createPassFlow(o: PassFlowOptions): PassFlow {
       (async () => {
         const out = await finishSignIn({ origin: e.origin, message, pending: held, fetchImpl: o.fetchImpl });
         if (disposed) return;
-        o.say(out.ok ? 'Signed in: you can edit this world.' : out.reason === 'access_denied' ? 'Sign-in cancelled.' : 'Sign-in did not finish; try again.');
+        o.say(out.ok ? (o.editing?.() === false ? 'Signed in.' : 'Signed in: you can edit this world.') : out.reason === 'access_denied' ? 'Sign-in canceled.' : 'Sign-in did not finish; try again.');
         if (out.ok) exchange();
       })(),
     );
@@ -167,7 +179,7 @@ export function createPassFlow(o: PassFlowOptions): PassFlow {
           await finding;
           const out = await finishSignIn({ origin: new URL(returnPage).origin, message, pending: held, fetchImpl: o.fetchImpl });
           if (disposed) return;
-          if (!out.ok) return o.say(out.reason === 'access_denied' ? 'Sign-in cancelled.' : 'Sign-in did not finish; try again.');
+          if (!out.ok) return o.say(out.reason === 'access_denied' ? 'Sign-in canceled.' : 'Sign-in did not finish; try again.');
           exchange();
         })(),
       );

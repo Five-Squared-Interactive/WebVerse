@@ -18,6 +18,7 @@ import { knownOwnCard } from './settings/quality';
 import { createTestScene } from './scene/testScene';
 import { createDesktopInput, type LocomotionInputSource } from './input/desktopInput';
 import { detectTouchPrimary } from './input/deviceDetection';
+import { createGamepadReader } from './input/gamepad';
 import { createSettingsController, TOUCH_DEVICE_DEFAULTS, type PartialShellSettings } from './settings/shellSettings';
 import { mountSettingsMenu } from './settings/settingsMenu';
 import { followChatHints } from './messages/peopleMessages';
@@ -30,14 +31,20 @@ import { initLogLevel, log } from './logging/runtimeLog';
 import { drawingGate, renderTimed, watchDrawingSize } from './scene/drawingSize';
 import { browserHost, hostStore, memoryHost, useHost, type HostArea } from './host/straightFourHost';
 import { buildModeOf, startModeOf, storageRefusedIn } from './host/straightFourStart';
-import { secretOf, startHosted } from './host/portHost';
+import { onPassRenewed, secretOf, startHosted } from './host/portHost';
+import { picturesWithPass } from './scene/placements/passPictures';
+import { focusWhenActive } from './input/focusWhenActive';
 import { createLoadAgain, type LoadAgain } from './host/loadAgain';
 import { runTeardown } from './boot/teardown';
 import { guardGamepads } from './engine/gamepadGuard';
 import { folderOf, type HandedDocument } from './host/startDocument';
+import { roomTicketWithPass, withWorldPass } from './net/worldPass';
+import { withVouchingPass } from './net/editPass';
+import { hostPassFlowFor, type EditStart } from './scene/placements/hostPassFlow';
 import { createMemoryStage } from './import/memoryStage';
 import { coverBlendWindow, startsWithoutEngine } from './import/blendHandback';
 import type { ImportHostPort } from './import/importFrame';
+import type { HostSavePort } from './files/hostSave';
 import { createFeedbackSurface, type FeedbackSurface } from './feedback/feedbackSurface';
 import { createControlsHint } from './feedback/controlsHint';
 import { capabilityMessages, createMessageStream, shellMessageForLifecycle } from './messages/messageStream';
@@ -86,6 +93,10 @@ type BootInput = LocomotionInputSource & {
   isPointerLocked(): boolean;
   /** Raw held-key state for `Input.GetKeyValue` (touch → always false). */
   isKeyDown(key: string): boolean;
+  /** Forgets the keys a world's script asked about, as the world closes (desktop only). */
+  forgetKeys?(): void;
+  /** Let go of a pointer lock the input took (desktop only). */
+  releasePointer?(): void;
   dispose(): void;
 };
 
@@ -426,6 +437,20 @@ let handedDocument: HandedDocument | undefined;
 let clockAheadMs = 0;
 /** Under a host, the folder this StraightFour's world is bound to; undefined on its own. */
 let boundFolder: string | undefined;
+/** Under a host, the world's pass when its host gave one: sent with that folder's files and its room ticket alone. */
+let worldPass: string | undefined;
+/** Under a host, an edit pass for the world's store when its host gave one: placement writes go with it alone. */
+let editPass: string | undefined;
+/** Under a host, what it said at start about editing: its edit pass, and whether it can ask this world's host for one. */
+let editStart: EditStart = {};
+
+/** The network fetch for a hosted world in `folder`, carrying the passes its host gave, each only where it belongs. */
+function hostedFetch(folder: string): typeof fetch {
+  let f: typeof fetch = (u, i) => fetch(u, i);
+  if (worldPass) f = withWorldPass(f, folder, () => worldPass!);
+  if (editPass) f = withVouchingPass(f, new URL(folder).origin, editPass);
+  return f;
+}
 /** Under a host, the one port it handed over at start: a file's frame takes the visitor's files on it. */
 let hostedPort: ImportHostPort | undefined;
 /**
@@ -466,6 +491,13 @@ async function takeHost(): Promise<void> {
   }
   // The folder the world is bound to: its document's, after any redirect, as the host fetched it.
   boundFolder = folderOf(start.document && !('failed' in start.document) ? start.document.finalUrl : start.world);
+  worldPass = start.pass;
+  // The host renews the world's pass while the world is open: whichever it gave last is the one sent.
+  if (worldPass) onPassRenewed(port, (p) => {
+    worldPass = p;
+  });
+  editPass = start.editPass;
+  editStart = start;
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}#world-url=${encodeURIComponent(start.world)}`);
 }
 
@@ -575,8 +607,8 @@ async function boot(): Promise<void> {
     throw new Error('[webverse] #renderCanvas not found');
   }
   // Keyboard focus belongs to the canvas from the start (window listeners
-  // lose to DevTools focus; load-bearing for pointer-lock/WASD).
-  canvas.focus();
+  // lose to DevTools focus; load-bearing for pointer-lock/WASD); in a frame, from the visitor's first press.
+  focusWhenActive(canvas, window);
 
   // `limits=low` is the simulated constrained device — bootstrap substitutes
   // sub-floor limits so the clamp path runs on both engine paths. (Contrast
@@ -596,7 +628,7 @@ async function boot(): Promise<void> {
   // source its host is named for and asks the page around it for any other
   // (src/frame/frameChunk.ts). A frame page whose frame code does not load
   // does not start at all.
-  const frame = document.querySelector('meta[name="webverse-frame"]') ? (await import('./frame/frameChunk')).startWorldFrame(window, undefined, boundFolder) : undefined;
+  const frame = document.querySelector('meta[name="webverse-frame"]') ? (await import('./frame/frameChunk')).startWorldFrame(window, undefined, boundFolder, () => sessionRef?.hints().worldHasPointer() === true) : undefined;
   // A page loaded again to enter VR (src/xr/vrReload.ts) starts in WebGL2, where VR presents. The word only
   // chooses that engine, and is taken off the address so a load by hand is WebGPU again.
   const vrAgain = new URLSearchParams(search).get('vr') === 'again';
@@ -730,8 +762,13 @@ async function boot(): Promise<void> {
           // input releases the pointer lock it took. Without this a closed
           // tab can leave Chrome cursorless in every other tab.
           window,
+          // Who has the pointer: the world's `controls.pointer` hint, read live.
+          () => (sessionRef?.hints().worldHasPointer() ? 'world' : 'shell'),
         );
     teardown.push(() => input.dispose());
+    // Gamepads for world scripts, read only when a script asks; nothing listens for pads until then.
+    const gamepads = createGamepadReader(navigator, window);
+    teardown.push(() => gamepads.dispose());
     // A device that switches between touch and a mouse later is offered a reload for the controls it now needs.
     // Loaded after the start, so the watch costs first paint nothing; a failed load leaves the controls as they are.
     void import('./input/touchSwitch').then((m) => m.offerReloadOnSwitch(document, window, touchPrimary, () => void loadAgain())).catch(() => undefined);
@@ -771,9 +808,9 @@ async function boot(): Promise<void> {
         return { x: f.x, y: f.y, z: f.z };
       },
       teleportFeet: (x, y, z) => session.active().controller.teleportFeet(new Vector3(x, y, z)),
-      stepFeet: (dx, dz, dt) => {
+      stepFeet: (dx, dz, dt, stick) => {
         const c = session.active().controller;
-        const f = c.moveFeetWithCollisions(dx, dz, dt);
+        const f = c.moveFeetWithCollisions(dx, dz, dt, stick);
         return { x: f.x, y: f.y, z: f.z, turnRad: c.carriedTurnRad() };
       },
       navigate: (href) => void navigation.navigate(href).catch(() => {}),
@@ -795,6 +832,7 @@ async function boot(): Promise<void> {
       },
       // The messages in the headset: the panel's lines (read lazily; the panel comes later).
       messagesHud: { lines: () => messagesPanel?.shownLines() ?? [], create: (scene) => createVrMessagesHud(scene as Scene) },
+      onPresenting: () => frame?.onVr(),
       // On WebGPU the press brings this page back in WebGL2 (src/xr/vrReload.ts), loaded only then.
       reloadForVr: vrPress,
       log,
@@ -873,12 +911,30 @@ async function boot(): Promise<void> {
       // Which worlds this page opens: its own origin's, or the list in its markup; a frame, its one source's. Under a
       // host the page's origin is "null", so a file's frame opens its own address's origin, where its world is kept.
       ...(frame?.rules ?? pageWorldRules(startMode.mode === 'hosted' ? { origin: new URL(window.location.href).origin } : window.location, document)),
+      // A world its host gave passes for: a world pass goes with that world's own files and its room ticket alone; an
+      // edit pass, with the host's vouching file (placement writes carry it themselves).
+      ...(!memory && boundFolder && (worldPass || editPass) ? { fetchImpl: hostedFetch(boundFolder) } : {}),
+      ...(!memory && worldPass && boundFolder ? { roomTicket: () => roomTicketWithPass((u, i) => fetch(u, i), boundFolder!, worldPass!) } : {}),
+      // Under the WebVerse app the frame signs nobody in: it writes with the edit pass its host gave, and "sign in to
+      // edit" asks the page around it, which asks the world's host (net/editPass.ts).
+      ...(!memory && frame && startMode.mode === 'hosted'
+        ? {
+            placementsSeams: {
+              passFlow: () => hostPassFlowFor(editStart, () => frame.onEdit()),
+              // A store that names a pass issuer of its own: the page is asked on the port, once the store refuses a request.
+              ...(hostedPort ? { ownerPort: hostedPort } : {}),
+              // An image element cannot carry the world pass: the palette's pictures in the world's folder are fetched with it.
+              ...(worldPass && boundFolder ? { pictureOf: picturesWithPass(hostedFetch(boundFolder), boundFolder) } : {}),
+            },
+          }
+        : {}),
       lookSpeed: () => settingsController.get().locomotion.lookSpeed, // set from the visitor's menu
       iceServers: () => settingsController.get().network.iceServers,
       // The visitor's shadows, no sharper than the tier allows.
       shadowMapSize: () => Math.min(settingsController.get().graphics.shadowMapSize, quality().shadowMapSize),
       shadowCasters: () => quality().shadowCasters,
       shadowDetail: () => quality().shadowDetail,
+      ambientOcclusion: () => quality().effects.ambientOcclusion,
       assetQuality: () => quality().tier,
       touch: () => touchPrimary,
       planetQuality: () => ({ ...quality().planet, temporal: temporalOf(settingsController.get().graphics.temporal, quality().temporal), motionBlur: () => settingsController.get().graphics.motionBlur === 'on', focus: () => settingsController.get().graphics.focus ?? 'auto', terrainStyle: () => settingsController.get().graphics.terrainStyle ?? 'auto', relief: () => settingsController.get().graphics.relief ?? 'auto', things: () => settingsController.get().graphics.things ?? 'auto' }),
@@ -1006,18 +1062,29 @@ async function boot(): Promise<void> {
         },
         getLookValue: () => sessionRef?.active().controller.lastLookDelta() ?? { x: 0, y: 0 },
         isKeyDown: (key: string) => input.isKeyDown(key),
+        forgetKeys: () => input.forgetKeys?.(),
         isVR: () => vr.isPresenting(),
+        getGamepad: (index: number) => gamepads.read(index),
       },
       // The VR-presenting state for the camera/rig follow loop's
       // VR-vs-camera-attach precedence (a camera-attach is suspended while the
       // WebXRCamera owns the view; entity-followers still run).
       isPresenting: () => vr.isPresenting(),
+      // Under WebVerse a world's frame has no rights: a file to save goes to WebVerse, which asks the visitor. A file's
+      // frame runs no world's script and hands nothing up.
+      ...(hostedPort && !memory ? { fileHost: hostedPort as unknown as HostSavePort } : {}),
       headPose: () => vr.headPose(), // what the others see of a VR visitor
       // The DOM that hosts an `html` entity's embedded page (§4.6).
       htmlHost: { document },
     });
     sessionRef = session;
     teardown.push(() => session.dispose());
+    // A world that takes the pointer while the shell holds it gets it at once (client-hints `controls.pointer`).
+    teardown.push(
+      session.hints().subscribe((name) => {
+        if (name === 'controls.pointer' && session.hints().worldHasPointer()) input.releasePointer?.();
+      }),
+    );
 
     // The panel is live now that the session can answer send/members.
     messagesPanel = createMessagesPanel(document, {
@@ -1118,6 +1185,10 @@ async function boot(): Promise<void> {
       dispatchEntityClick: (id) => session.dispatchEntityClick(id),
       // The 4.0 core inputs → the active world's input bindings → the bus.
       onCoreInput: (input, data, meta) => session.coreInput(input, data, meta),
+      onPress: (free) => session.notePress(free),
+      // §8.2's zoom and drag are queued only for a world that binds them.
+      isInputBound: (name) => session.isInputBound(name),
+      worldHasPointer: () => session.hints().worldHasPointer(),
       canvas: liveCanvas,
     });
     inputDispatcherRef = inputDispatcher;
@@ -1186,6 +1257,7 @@ async function boot(): Promise<void> {
             {
               loadWorld: (url) => session.loadWorld(url),
               clearWorld: () => navigation.clear(),
+              scene: () => session.active().scene,
             },
             memory && hostedPort ? { stage: memory, port: hostedPort } : undefined,
           ),
@@ -1377,8 +1449,10 @@ function startRenderLoop(
     // Drive host-driven sandbox time each frame: the active world's deferred
     // callbacks + setInterval/setTimeout timers fire here. No-op for a
     // scriptless world. Deadline-guarded internally, so even a runaway timer
-    // callback cannot stall this loop.
-    session.tickScripts(engine.getDeltaTime());
+    // callback cannot stall this loop. Whether this frame is drawn is settled here, so a world's frame callbacks run
+    // only on frames that are (a canvas too small to draw is not drawn).
+    const drawsFrame = !!xr?.isPresenting() || draw();
+    session.tickScripts(engine.getDeltaTime(), drawsFrame);
     // The KINEMATIC character motion integrator (Jump arc + SURFACE-
     // mode gravity): AFTER tickScripts (a script Move/Jump this tick is reflected),
     // BEFORE updateFollowers (so the camera/rig follows the post-gravity position).
@@ -1412,7 +1486,7 @@ function startRenderLoop(
     // the pointer is locked the canvas keeps the pointer (mouse-look over a panel).
     session.updateHtmlSurfaces(input.isPointerLocked());
     // In a headset the picture is the headset's, whatever size the canvas is.
-    if (xr?.isPresenting() || draw()) renderTimed(scene);
+    if (drawsFrame) renderTimed(scene);
     // A monotonic frame counter: the e2e's "the render loop keeps
     // advancing" proof for the runaway-script isolation test.
     frameCount += 1;

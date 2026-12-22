@@ -36,12 +36,16 @@ import { registerGLTFExtension } from '@babylonjs/loaders/glTF/2.0/glTFLoaderExt
 import type { GLTFLoader } from '@babylonjs/loaders/glTF/2.0/glTFLoader';
 import type { IGLTFLoaderExtension } from '@babylonjs/loaders/glTF/2.0/glTFLoaderExtension';
 import { loadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader';
+import { shownEmission } from './emissionShown';
+import { exemptUnlit, toneOf } from '../scene/environment/toneCurve';
 import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import { MaterialPluginBase } from '@babylonjs/core/Materials/materialPluginBase';
 import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage';
 import type { Material } from '@babylonjs/core/Materials/material';
 import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import type { Geometry } from '@babylonjs/core/Meshes/geometry';
+import { Buffer } from '@babylonjs/core/Buffers/buffer';
 import type { Scene } from '@babylonjs/core/scene';
 import { WORLD_SKY, worldAccessOf } from '../net/worldRequests';
 import type { PagedLevel } from '../scene/pagedGeometry/settings';
@@ -104,6 +108,12 @@ export interface LoadGlbOptions {
    * choosing is done on, in place of the shell's own.
    */
   paged?: { level(): PagedLevel; detailError?(): string | null | undefined; onMesh?: (mesh: AbstractMesh) => void; worker?: () => Promise<PagedWorker> };
+  /**
+   * True for a planet's terrain: a primitive's horizon attributes
+   * (`_HORIZON_0` and on, planet profile, "Horizon data") are read into
+   * vertex data of their own. Elsewhere they are left unread.
+   */
+  horizon?: boolean;
 }
 
 /**
@@ -408,6 +418,7 @@ export async function loadGlbContainer(
         extensionOptions: {
           [BAKED_LIGHT]: { uses: bakedLight },
           [PAGED_GEOMETRY]: { found: pagedFound },
+          ...(options?.horizon ? { [PLANET_HORIZON]: { on: true } } : {}),
           ...(options?.pictures ? { [LINKED_PICTURES]: { pictures: options.pictures } } : {}),
         },
         onParsed: (data: { json: unknown }) => {
@@ -450,9 +461,122 @@ export async function loadGlbContainer(
     scene.environmentTexture?.dispose();
     scene.environmentTexture = priorEnvironmentTexture;
   }
+  // A material the loader marked unlit shows its picture as painted: it is drawn through no tone curve.
+  exemptUnlit(scene, container.materials);
+  // A glow stronger than the screen's white is brought to the top with its colour kept (emissionShown.ts), where
+  // painted as it stands it would be cut off to flat white; under a tone curve the curve does it.
+  const toned = toneOf(scene) !== 'none';
+  for (const material of container.materials) {
+    const glow = material as unknown as { emissiveColor?: { r: number; g: number; b: number; set(r: number, g: number, b: number): unknown }; emissiveIntensity?: number };
+    if (!glow.emissiveColor || typeof glow.emissiveIntensity !== 'number') continue;
+    const shown = shownEmission(glow.emissiveColor, glow.emissiveIntensity, toned);
+    if (shown.intensity === glow.emissiveIntensity) continue;
+    glow.emissiveColor.set(shown.color.r, shown.color.g, shown.color.b);
+    glow.emissiveIntensity = shown.intensity;
+  }
   if (pagedFound.length > 0 && options?.paged && options.baseUrl) startPagedGeometry(scene, pagedFound, options.baseUrl, options.paged);
+  for (const mesh of container.meshes) if (!madeOfTriangles(mesh)) holdNotSolid(mesh);
   return container;
 }
+
+/** As much of a mesh as says what it is made of. */
+interface DrawnMesh {
+  material?: { fillMode?: number } | null;
+  subMeshes?: ReadonlyArray<{ indexCount: number }> | null;
+}
+
+/**
+ * Whether a mesh is made of triangles, which is what walking collides with. A primitive drawn as points or
+ * lines is not (the engine's fill modes 2 to 6: points, a point list, a line list, a line loop, a line strip),
+ * and neither is a mesh any part of which has an index count that is not a multiple of three. A mesh with
+ * nothing to draw is left as one that is.
+ */
+export function madeOfTriangles(mesh: DrawnMesh): boolean {
+  const fill = mesh.material?.fillMode;
+  if (typeof fill === 'number' && fill >= 2 && fill <= 6) return false;
+  return !mesh.subMeshes?.some((part) => part.indexCount % 3 !== 0);
+}
+
+/**
+ * Makes a mesh one that cannot be made solid. The walking collider reads every solid mesh three indices at a
+ * time; given lines or points it reads an index that is not there and throws inside the frame, which stops the
+ * picture. Everything that makes an entity's meshes solid (the document, a script, a level coming back into
+ * use) sets the engine's own flag on the mesh, so the flag is held here, on the mesh itself, where every one of
+ * them meets it.
+ */
+function holdNotSolid(mesh: object): void {
+  Object.defineProperty(mesh, 'checkCollisions', { configurable: true, get: () => false, set: () => {} });
+}
+
+/**
+ * A planet's horizon data (specs/veml/profiles/planet.md, "Horizon data"). A
+ * terrain tile's primitive may carry `_HORIZON_0`, `_HORIZON_1` and on: four
+ * compass directions a set, in two, four or eight sets, each a VEC4 of
+ * floats or of normalized unsigned bytes or shorts, one for every vertex.
+ * The loader reads no attribute it does not know, so they are read here,
+ * as numbers from 0 to 1, into one buffer the mesh draws from under the
+ * names `horizon0`, `horizon1` and on. Sets that are not as the profile has
+ * them are left unread, with a warning, and the tile loads as any other.
+ */
+const PLANET_HORIZON = 'webverse_planet_horizon';
+const HORIZON_ATTRIBUTE = /^_HORIZON_(\d+)$/;
+
+interface HorizonAccessor {
+  index: number;
+  type?: string;
+  componentType?: number;
+  normalized?: boolean;
+  count?: number;
+}
+
+/** The accessors of a primitive's horizon sets, in order; null where they are not as the profile has them. */
+function horizonSets(accessors: readonly HorizonAccessor[] | undefined, attributes: Record<string, number>): HorizonAccessor[] | null {
+  const named = Object.keys(attributes).filter((name) => HORIZON_ATTRIBUTE.test(name));
+  if (named.length !== 2 && named.length !== 4 && named.length !== 8) return null;
+  const vertices = accessors?.[attributes['POSITION'] ?? -1]?.count;
+  const sets: HorizonAccessor[] = [];
+  for (let k = 0; k < named.length; k++) {
+    const a = accessors?.[attributes[`_HORIZON_${k}`] ?? -1];
+    const whole = a?.componentType === 5126 || ((a?.componentType === 5121 || a?.componentType === 5123) && a.normalized === true);
+    if (!a || a.type !== 'VEC4' || !whole || a.count !== vertices) return null;
+    sets.push(a);
+  }
+  return sets;
+}
+
+registerGLTFExtension(PLANET_HORIZON, false, (loader: GLTFLoader): IGLTFLoaderExtension => {
+  const on = (loader.parent.extensionOptions as Record<string, { on?: boolean } | undefined>)[PLANET_HORIZON]?.on === true;
+  const inner = loader as unknown as { _loadVertexDataAsync(context: string, primitive: unknown, mesh: unknown): Promise<Geometry> };
+  return {
+    name: PLANET_HORIZON,
+    enabled: on,
+    dispose: () => {},
+    _loadVertexDataAsync: (context, primitive, babylonMesh) => {
+      const attributes = (primitive.attributes ?? {}) as Record<string, number>;
+      if (!Object.keys(attributes).some((name) => HORIZON_ATTRIBUTE.test(name))) return null;
+      // The loader's own reading of the primitive; this extension is not asked again while it runs.
+      const geometry = inner._loadVertexDataAsync(context, primitive, babylonMesh);
+      const sets = horizonSets(loader.gltf.accessors as HorizonAccessor[] | undefined, attributes);
+      if (!sets) {
+        console.warn(`[webverse] veml:planet:horizon-invalid: ${babylonMesh.name}`);
+        return geometry;
+      }
+      return geometry.then(async (made) => {
+        const read = await Promise.all(sets.map((a) => loader._loadFloatAccessorAsync(`/accessors/${a.index}`, a as Parameters<GLTFLoader['_loadFloatAccessorAsync']>[1])));
+        const count = sets[0]!.count ?? 0;
+        const width = 4 * sets.length;
+        const all = new Float32Array(count * width);
+        read.forEach((values, k) => {
+          for (let i = 0; i < count; i++) for (let c = 0; c < 4; c++) all[i * width + k * 4 + c] = values[i * 4 + c]!;
+        });
+        // One buffer for every set: an engine draws a mesh from only so many buffers.
+        const buffer = new Buffer(loader.babylonScene.getEngine(), all, false, width);
+        sets.forEach((_, k) => made.setVerticesBuffer(buffer.createVertexBuffer(`horizon${k}`, k * 4, 4)));
+        return made;
+      });
+    },
+  };
+});
 
 /**
  * Paged geometry (specs/asset-pipeline/paged-geometry-v0.md). A primitive may

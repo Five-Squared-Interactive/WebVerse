@@ -51,7 +51,8 @@ import {
 } from '../interaction/portalPicker';
 import type { ImmersiveSessionController, XrInputFrame, XrSessionOptions, XrVec3 } from './xrTypes';
 import { wireImmersiveSession, type XrHelperLike } from './immersiveSession';
-import { poseInScene } from './xrPose';
+import { headFacing, poseInScene } from './xrPose';
+import { createRigFollow } from './vrRigFollow';
 import { createVrPanel, panelCalled, type VrPanel } from './vrPanelController';
 import { createControllerModels } from './vrControllerModels';
 import { loadControllerModel } from './vrControllerLoader';
@@ -173,7 +174,7 @@ function readXrPointerHands(mgr: XrSessionManagerLike | undefined | null): VrPoi
     const grip = poseInScene(held?.transform?.position, held?.transform?.orientation);
     const buttons = src.gamepad?.buttons ?? [];
     const trigger = buttons.length > 0 && buttons[0]!.pressed === true;
-    out.push({ hand, origin: ray.origin, direction: ray.direction, trigger, present: true, ...(grip ? { grip } : {}), ...(src.profiles ? { profiles: src.profiles } : {}) });
+    out.push({ hand, origin: ray.origin, direction: ray.direction, trigger, present: true, ...(grip ? { grip } : {}), ...(src.profiles ? { profiles: src.profiles } : {}), ...(src.gamepad?.buttons ? { input: { buttons: src.gamepad.buttons, axes: src.gamepad.axes ?? [] } } : {}) });
   }
   return out;
 }
@@ -253,7 +254,7 @@ export async function createImmersiveSession(
     showHand(hand, origin, direction): void {
       const h = held[hand];
       const grip = h?.grip?.rotation ? { origin: h.grip.origin, rotation: h.grip.rotation } : undefined;
-      if (controllers.show(hand, h?.profiles, grip)) plain.hideHand?.(hand);
+      if (controllers.show(hand, h?.profiles, grip, h?.input)) plain.hideHand?.(hand);
       else plain.showHand?.(hand, origin, direction);
     },
     hideHand(hand): void {
@@ -261,6 +262,9 @@ export async function createImmersiveSession(
       plain.hideHand?.(hand);
     },
   };
+  // The rig goes where the visitor's feet go, whatever moved them (vrRigFollow.ts): a walked step, a teleport, a
+  // world's script carrying a rider, a car's seat.
+  const rigFollow = createRigFollow(() => options.getFeetPosition?.() ?? { x: 0, y: 0, z: 0 });
   // Teleport — move the desktop controller/rig feet to the ground point,
   // then re-base the XR camera by the collision-resolved feet DELTA (the same
   // rig↔feetPosition idiom as locomotion) so the headset jumps there and flat-screen exit
@@ -272,11 +276,11 @@ export async function createImmersiveSession(
     // position would propagate through teleportFeet into the XR reference-space
     // re-base below and corrupt the whole session (no void teleport).
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) return;
-    const before = options.getFeetPosition();
     options.teleportFeetTo(point.x, point.y, point.z);
-    const after = options.getFeetPosition();
+    // The rig goes where the feet went, at once, so the view lands with the press.
+    const moved = rigFollow.moved();
     const camera = helper.camera as WebXRCamera;
-    camera.position.addInPlaceFromFloats(after.x - before.x, after.y - before.y, after.z - before.z);
+    camera.position.addInPlaceFromFloats(moved.x, moved.y, moved.z);
   };
   const vrPointer = createVrPointer({
     config: pointerConfig,
@@ -346,22 +350,23 @@ export async function createImmersiveSession(
     // apply the collision-resolved feet DELTA to the rig so walls block / ledges
     // drop the headset by the SAME rules as desktop.
     let move = { x: 0, z: 0 };
+    // The motion stick as it is, for a seat that is driven by it: a world that turns walking by stick off has
+    // not thereby parked its cars.
+    const driving = applyMotionDeadzone(frame.leftStick.x, frame.leftStick.y);
     if (config.joystickMotion) {
-      const stick = applyMotionDeadzone(frame.leftStick.x, frame.leftStick.y);
+      const stick = driving;
       const headYaw = camera.rotationQuaternion
         ? camera.rotationQuaternion.toEulerAngles().y
         : 0;
       // Push-up (stick.y negative in the xr-standard) = forward; stick.x = strafe.
       move = computeHorizontalMove(-stick.y, stick.x, headYaw, VR_WALK_SPEED_MPS, dt);
     }
-    if (options.stepLocomotion && options.getFeetPosition) {
-      const before = options.getFeetPosition();
-      const after = options.stepLocomotion(move.x, move.z, dt);
-      camera.position.addInPlaceFromFloats(
-        after.x - before.x,
-        after.y - before.y,
-        after.z - before.z,
-      );
+    if (options.stepLocomotion) {
+      const after = options.stepLocomotion(move.x, move.z, dt, { forward: -driving.y, strafe: driving.x });
+      // By how far the feet have moved since the last frame, not only in this step: what a script or a seat did
+      // to them in between is part of where the visitor now is.
+      const moved = rigFollow.moved();
+      camera.position.addInPlaceFromFloats(moved.x, moved.y, moved.z);
       // A floor that turned under the feet turns the rig with it, as a turn does.
       const q = camera.rotationQuaternion;
       if (after.turnRad && q) {
@@ -376,7 +381,9 @@ export async function createImmersiveSession(
     );
     // The bar, when the visitor has called it up: a hand whose ray is on it presses it, and pulls no trigger on
     // the world behind it.
-    const forward = camera.getForwardRay(1).direction;
+    // The way the head faces, from the camera's own matrix (xrPose.ts). The engine's forward ray is not asked
+    // for: in a world that has loaded no models that call throws, on every frame.
+    const forward = headFacing(camera.getWorldMatrix().m);
     const eye = camera.globalPosition;
     const onPanel: ReadonlySet<'left' | 'right'> = panel
       ? panel.update({
@@ -409,6 +416,11 @@ export async function createImmersiveSession(
     WebXRState.IN_XR,
     driveLocomotion,
   );
+
+  // A session beginning starts the rig from where the visitor then stands.
+  controller.onStateChange((presenting) => {
+    if (presenting) rigFollow.reset();
+  });
 
   // Dispose the in-world pointer affordance when the session tears down
   // (exit-on-nav / Exit-VR / app teardown) — the meshes are LIFO-freed with the

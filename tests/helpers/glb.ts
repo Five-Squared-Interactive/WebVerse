@@ -37,6 +37,49 @@ export function glbWithLight(light: Record<string, unknown>): ArrayBuffer {
   return out.buffer.slice(0, out.length);
 }
 
+/** A glb with its JSON chunk changed by `edit`, its binary chunk untouched. */
+export function rewriteGlbJson(bytes: Uint8Array, edit: (json: Record<string, unknown>) => void): ArrayBuffer {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const jsonLength = view.getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength))) as Record<string, unknown>;
+  edit(json);
+  const rest = bytes.subarray(20 + jsonLength);
+  let encoded = new TextEncoder().encode(JSON.stringify(json));
+  while (encoded.length % 4 !== 0) {
+    encoded = Uint8Array.from([...encoded, 0x20]);
+  }
+  const out = new Uint8Array(20 + encoded.length + rest.length);
+  out.set(bytes.subarray(0, 20));
+  out.set(encoded, 20);
+  out.set(rest, 20 + encoded.length);
+  const outView = new DataView(out.buffer);
+  outView.setUint32(8, out.length, true);
+  outView.setUint32(12, encoded.length, true);
+  return out.buffer.slice(0, out.length);
+}
+
+/**
+ * The same fixture carrying several lights, each on a node of its own (with a rotation, where given), as an
+ * exporter writes a sun and a fill, or a spot and its neighbour.
+ */
+export function glbWithLights(lights: Array<{ light: Record<string, unknown>; rotation?: [number, number, number, number]; translation?: [number, number, number] }>): ArrayBuffer {
+  return rewriteGlbJson(readGlbBytes('embedded-light.glb'), (json) => {
+    const nodes = json['nodes'] as Array<Record<string, unknown>>;
+    (json['extensions'] as { KHR_lights_punctual: { lights: unknown[] } }).KHR_lights_punctual.lights = lights.map((l) => l.light);
+    // The fixture's mesh node stays; its one light node is replaced by one node per light.
+    json['nodes'] = [
+      nodes[0]!,
+      ...lights.map((l, i) => ({
+        name: `LightNode${i}`,
+        ...(l.rotation ? { rotation: l.rotation } : {}),
+        translation: l.translation ?? [0, 2, 0],
+        extensions: { KHR_lights_punctual: { light: i } },
+      })),
+    ];
+    json['scenes'] = [{ nodes: (json['nodes'] as unknown[]).map((_, i) => i) }];
+  });
+}
+
 /**
  * A .glb of one closed ring of 20,480 triangles, about eight units across,
  * with normals and a texture coordinate and one plain material: a model

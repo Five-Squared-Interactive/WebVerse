@@ -64,6 +64,7 @@ import { MIRROR, mirrorMarch } from './waterMirror';
 import { testCutoutsByTheirPicture } from './cutoutDepth';
 import { materialArrivals } from './materialArrivals';
 import { isAway, takePlugin } from './awayMaterials';
+import { drawOrigin } from '../drawOrigin';
 
 /** Every input the water takes, in both languages. */
 export const WATER_REFLECT_UNIFORMS = [
@@ -1085,10 +1086,13 @@ class WaterReflectPlugin extends MaterialPluginBase {
     };
   }
 
-  override bindForSubMesh(ubo: UniformBuffer): void {
+  override bindForSubMesh(ubo: UniformBuffer, scene: Scene): void {
     if (!this._isEnabled) return;
     const s = this.state.now;
     const v3 = (name: string, v: readonly number[]) => ubo.updateFloat3(name, v[0]!, v[1]!, v[2]!);
+    // A place in the scene, counted from where the scene is drawn about, as the point of the water drawn is.
+    const origin = drawOrigin(scene);
+    const place = (name: string, v: readonly number[]) => ubo.updateFloat3(name, v[0]! - origin.x, v[1]! - origin.y, v[2]! - origin.z);
     if (!s) {
       ubo.updateFloat('waterStrength', 0);
       ubo.updateFloat('waterWaves', 0);
@@ -1103,8 +1107,8 @@ class WaterReflectPlugin extends MaterialPluginBase {
       ubo.updateFloat('waterFogDensity', 0);
       return;
     }
-    v3('waterEye', s.eye);
-    v3('waterCentre', s.centre);
+    place('waterEye', s.eye);
+    place('waterCentre', s.centre);
     v3('waterSun', s.sun);
     v3('waterZenith', s.sky.zenith);
     v3('waterTowardSun', s.sky.towardSun);
@@ -1113,7 +1117,7 @@ class WaterReflectPlugin extends MaterialPluginBase {
     ubo.updateFloat('waterStrength', s.strength);
     ubo.updateFloat('waterRipple', s.ripple);
     ubo.updateFloat('waterTime', s.timeS);
-    v3('waterWaveOrigin', s.waveOrigin);
+    place('waterWaveOrigin', s.waveOrigin);
     v3('waterWaveEast', s.waveEast);
     v3('waterWaveNorth', s.waveNorth);
     ubo.updateFloat('waterWaves', s.motion.waves);
@@ -1337,16 +1341,19 @@ class GroundCausticPlugin extends MaterialPluginBase {
     };
   }
 
-  override bindForSubMesh(ubo: UniformBuffer): void {
+  override bindForSubMesh(ubo: UniformBuffer, scene: Scene): void {
     if (!this._isEnabled) return;
     const s = this.state;
     const v4 = (name: string, v: Vector3, w = 0) => ubo.updateFloat4(name, v.x, v.y, v.z, w);
-    v4('causticSurface', s.surface, s.strength);
+    // A place in the scene, counted from where the scene is drawn about, as the point of the ground drawn is.
+    const origin = drawOrigin(scene);
+    const place = (name: string, v: Vector3, w = 0) => ubo.updateFloat4(name, v.x - origin.x, v.y - origin.y, v.z - origin.z, w);
+    place('causticSurface', s.surface, s.strength);
     if (s.strength <= 0) return;
     v4('causticUp', s.up, s.timeS);
-    v4('causticEye', s.eye);
+    place('causticEye', s.eye);
     v4('causticSun', s.sun);
-    v4('causticOrigin', s.origin);
+    place('causticOrigin', s.origin);
     v4('causticEast', s.east);
     v4('causticNorth', s.north);
   }
@@ -1499,10 +1506,12 @@ class UnderwaterFogPlugin extends MaterialPluginBase {
     };
   }
 
-  override bindForSubMesh(ubo: UniformBuffer): void {
+  override bindForSubMesh(ubo: UniformBuffer, scene: Scene): void {
     if (!this._isEnabled) return;
     const s = this.state;
-    ubo.updateFloat4('underFogEye', s.eye.x, s.eye.y, s.eye.z, s.density);
+    // Counted from where the scene is drawn about, as the point drawn is.
+    const origin = drawOrigin(scene);
+    ubo.updateFloat4('underFogEye', s.eye.x - origin.x, s.eye.y - origin.y, s.eye.z - origin.z, s.density);
     if (s.density > 0) ubo.updateFloat4('underFogColour', s.colour[0], s.colour[1], s.colour[2], 1);
   }
 

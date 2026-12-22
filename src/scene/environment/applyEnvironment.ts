@@ -42,7 +42,12 @@ import type { RoomReflectionProbeHandle, RoomReflectionProbeModule } from './ref
 import { resolveSkyConfig } from './skyConfig';
 import { sunDirectionOf } from '../../veml/parse40';
 import { applyLiteFog, applyWorldFog } from './liteFog';
-import { createDefaultLightingProfile, type DefaultLightingHandle } from './defaultLighting';
+import {
+  createDefaultLightingProfile,
+  DEFAULT_HEMISPHERIC_NAME,
+  DEFAULT_KEY_NAME,
+  type DefaultLightingHandle,
+} from './defaultLighting';
 import { log } from '../../logging/runtimeLog';
 
 /** The neutral clear color used behind a panorama and for the no-op/deferred
@@ -81,7 +86,12 @@ export interface ApplyEnvironmentOptions {
    * only path — the e2e drives the REAL neutral env in a browser), mirroring
    * the gltfChunk/audio/panorama headless seams.
    */
-  neutralEnvironmentFactory?: (scene: Scene) => NeutralEnvironmentHandle;
+  neutralEnvironmentFactory?: (scene: Scene, graded?: boolean) => NeutralEnvironmentHandle;
+  /**
+   * The world gets the shell's default look (defaultLook.ts): the neutral environment is graded and the default
+   * rig is the default look's, with its sun. Otherwise both are as every world had them before.
+   */
+  defaultLook?: boolean;
   /** Code-split procedural-sky chunk loader seam (unit tests inject
    * a fake so ShaderMaterial/GLSL never compiles headless). */
   skyChunkLoader?: () => Promise<ProceduralSkyModule>;
@@ -183,6 +193,21 @@ export interface AppliedEnvironment extends EnvironmentHandle {
   /** Refresh live info fields (sky.ready, sun direction) on read. */
   refreshInfo?(): void;
   /**
+   * The default look stands down (a light the world brings arrived after the look was decided): its rig gives way to
+   * the plain one every world without lights has (its sun's shadow going with it), and its graded environment goes
+   * flat. Lighting is never taken away: a late lamp lights its corner, and the plain rig the rest.
+   */
+  standDownLook?(): void;
+  /**
+   * Runs a part of the world's load that may make lights: its scripts' first run, and its first tick, where its
+   * `on-load` handlers run. A light of the world's own made during `run` counts as there at load, so the default
+   * lighting goes as it would for a declared light. A light made at any other time arrives after load and leaves the
+   * default lighting standing.
+   */
+  atLoad?<T>(run: () => T): T;
+  /** Grade the layer's neutral environment, or make it flat (the color and absent-background layers). */
+  setGraded?(graded: boolean): void;
+  /**
    * The RUNTIME sky-swap seam (`Environment.SetSkyTexture`/
    * `SetSolidColorSky`). Re-invokes the SAME `dispatchBackground` a VEML
    * `<background>` uses, disposes the PREVIOUS background layer, adopts the new
@@ -263,7 +288,8 @@ async function dispatchBackground(
     environmentMapFailed?: () => void;
   },
 ): Promise<AppliedEnvironment> {
-  const neutralFactory = options.neutralEnvironmentFactory ?? createNeutralEnvironmentTexture;
+  const makeNeutral = options.neutralEnvironmentFactory ?? createNeutralEnvironmentTexture;
+  const neutralFactory = (target: Scene): NeutralEnvironmentHandle => makeNeutral(target, options.defaultLook === true);
 
   // ----- panorama (code-split) -----
   if (background?.kind === 'panorama') {
@@ -385,6 +411,7 @@ async function dispatchBackground(
     }
     return {
       info: snapshot(scene, 'color', false),
+      setGraded: (graded: boolean): void => neutral.setGraded?.(graded),
       dispose(): void {
         layerDisposed = true; // seal BEFORE freeing — an in-flight load sees it
         if (prevSceneIntensity !== undefined && !scene.isDisposed) {
@@ -507,6 +534,7 @@ async function dispatchBackground(
   const neutral = neutralFactory(scene);
   return {
     info: snapshot(scene, 'neutral', false),
+    setGraded: (graded: boolean): void => neutral.setGraded?.(graded),
     dispose(): void {
       neutral.dispose();
     },
@@ -541,7 +569,10 @@ export async function applyEnvironment(
       evaluateDefaultRig();
     },
   };
-  let backgroundLayer = await dispatchBackground(background, scene, options, envMapHooks);
+  // Whether the world has the default look; it stands down, never up, when a light arrives.
+  let lookOn = options.defaultLook === true;
+  const layerOptions = (): ApplyEnvironmentOptions => ({ ...options, defaultLook: lookOn });
+  let backgroundLayer = await dispatchBackground(background, scene, layerOptions(), envMapHooks);
 
   // The STABLE info object worldState.background references (worldSession).
   // Runtime swaps MUTATE it IN PLACE (never re-assign) via copyBackgroundInfo.
@@ -592,24 +623,24 @@ export async function applyEnvironment(
   let envMapFailed = false;
   // The hook's registry/light context, kept so a runtime background swap can
   // re-evaluate the environment-map policy with the new declaration.
-  // NOTE: assetLightCount is the LOAD-TIME count — a script that creates
-  // lights later is not re-counted at swap time (documented staleness).
-  let policyContext: { registry: EntityRegistry; assetLightCount: number } | undefined;
+  // `loadLightCount` is the world's lights at load: its declared and delivered
+  // lights, and those its scripts made while it loaded (atLoad). A light that
+  // arrives later never changes it, so the default lighting stays under a late
+  // lamp, across background swaps too.
+  let policyContext: { registry: EntityRegistry; assetLightCount: number; loadLightCount: number } | undefined;
 
   /**
    * The default-rig decision, re-evaluated whenever its inputs move
-   * (the after-entities hook, a runtime background swap, an environment-map
-   * load failure): zero world lights AND no LIVE environment declaration →
-   * rig; otherwise no rig. Idempotent both ways.
+   * (the after-entities hook, a light a script makes while the world loads, a
+   * runtime background swap, an environment-map load failure): zero world
+   * lights at load AND no LIVE environment declaration → rig; otherwise no
+   * rig. Idempotent both ways.
    */
   const evaluateDefaultRig = (): void => {
     if (disposed || policyContext === undefined) return;
-    const { registry, assetLightCount } = policyContext;
-    const lightCount =
-      registry.all().filter((e) => e.type === 'light').length + assetLightCount;
-    const wantRig = lightCount === 0 && (envMap === undefined || envMapFailed);
+    const wantRig = policyContext.loadLightCount === 0 && (envMap === undefined || envMapFailed);
     if (wantRig && defaultLighting === undefined) {
-      defaultLighting = createDefaultLightingProfile(scene);
+      defaultLighting = createDefaultLightingProfile(scene, { style: lookOn ? 'look' : 'plain' });
       applied.info.defaultLightingProfileApplied = true;
     } else if (!wantRig && defaultLighting !== undefined) {
       defaultLighting.dispose();
@@ -665,7 +696,7 @@ export async function applyEnvironment(
     },
     async setBackground(next: VemlBackground): Promise<void> {
       if (disposed) return; // the world was torn down — do not touch a dead scene
-      const nextLayer = await dispatchBackground(next, scene, options, envMapHooks);
+      const nextLayer = await dispatchBackground(next, scene, layerOptions(), envMapHooks);
       // The await may have straddled a teardown (a fire-and-forget panorama
       // resolving after navigation). Adopting now would leak the just-built dome
       // into the disposed scene — dispose it instead and stay inert.
@@ -688,6 +719,29 @@ export async function applyEnvironment(
         applyEnvMapPolicy(policyContext.registry, policyContext.assetLightCount);
         evaluateDefaultRig(); // the rig decision follows the swap
       }
+    },
+    standDownLook(): void {
+      if (disposed || !lookOn) return;
+      lookOn = false;
+      backgroundLayer.setGraded?.(false);
+      if (defaultLighting !== undefined) {
+        defaultLighting.dispose();
+        defaultLighting = undefined;
+        evaluateDefaultRig(); // the same decision, now with the plain rig
+      }
+    },
+    atLoad<T>(run: () => T): T {
+      const before = new Set(scene.lights);
+      const result = run();
+      if (disposed || policyContext === undefined) return result;
+      const made = scene.lights.filter(
+        (l) => !before.has(l) && l.name !== DEFAULT_HEMISPHERIC_NAME && l.name !== DEFAULT_KEY_NAME,
+      ).length;
+      if (made > 0) {
+        policyContext.loadLightCount += made;
+        evaluateDefaultRig();
+      }
+      return result;
     },
     setSolidColorSky(color): void {
       const colorStr = `color(${finite(color.r, 0.5)} ${finite(color.g, 0.5)} ${finite(
@@ -733,7 +787,11 @@ export async function applyEnvironment(
     // would double-light — same stand-down rule, third source. The decision
     // lives in evaluateDefaultRig and RE-EVALUATES on background swaps and
     // on environment-map load failure.
-    policyContext = { registry, assetLightCount };
+    policyContext = {
+      registry,
+      assetLightCount,
+      loadLightCount: registry.all().filter((e) => e.type === 'light').length + assetLightCount,
+    };
     evaluateDefaultRig();
     // NO authoring-tool remaps: a material-less primitive renders with the
     // glTF SPEC default — the shell never rewrites it. The fidelity fix

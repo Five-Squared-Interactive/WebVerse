@@ -19,19 +19,16 @@
  *     listed, beside the names that are asked about.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  CAPABILITY_GROUPS,
-  createGroupRule,
-  groupOfCall,
-  listedGroups,
-  supportsName,
-  SUPPORTED_PROFILES,
-} from '../../src/capabilities/capabilityGroups';
+import { CAPABILITY_GROUPS, listedGroups, supportsName, SUPPORTED_PROFILES } from '../../src/capabilities/capabilityGroups';
+import { createGroupRule, groupOfCall } from '../../src/capabilities/capabilityRule';
 import { createConsentLedger, planConsent } from '../../src/capabilities/consent';
 
 describe('the groups (test 1)', () => {
   it('know each command by its call, and basic commands are in none', () => {
-    expect([...CAPABILITY_GROUPS]).toEqual(['physics', 'sound', 'view-control', 'shell-tools']);
+    expect([...CAPABILITY_GROUPS]).toEqual(['physics', 'sound', 'view-control', 'shell-tools', 'world-server', 'files']);
+    expect(groupOfCall('__worldosRequest', ['desk', 'echo', null, 1])).toEqual({ group: 'world-server', answer: false });
+    expect(groupOfCall('__worldosSubscribe', ['desk', 'progress', 1])).toEqual({ group: 'world-server', answer: null });
+    expect(groupOfCall('__worldosUnsubscribe', [1])).toEqual({ group: 'world-server', answer: false });
     expect(groupOfCall('__entitySetInteractionState', ['e1', 'physical'])?.group).toBe('physics');
     expect(groupOfCall('__entitySetInteractionState', ['e1', 'placing'])?.group).toBe('physics');
     expect(groupOfCall('__entitySetInteractionState', ['e1', 'static'])).toBeNull();
@@ -43,6 +40,9 @@ describe('the groups (test 1)', () => {
     expect(groupOfCall('__entityPlaceCameraOn', ['e1'])?.group).toBe('view-control');
     expect(groupOfCall('__dockAdd', ['n', null, 1])?.group).toBe('shell-tools');
     expect(groupOfCall('__chatPost', ['hi'])?.group).toBe('shell-tools');
+    for (const call of ['__fileLimits', '__fileSaveText', '__fileSaveBytes', '__fileSavePicture', '__fileOpen', '__fileTake', '__worldCameraCapture', '__pictureRelease']) {
+      expect(groupOfCall(call, [])?.group, call).toBe('files');
+    }
     for (const basic of ['__entitySetPosition', '__entitySetVisibility', '__cameraGetPosition', '__worldLoadWorld', '__actionsFire', '__hintsSet', '__inputGetKeyValue']) {
       expect(groupOfCall(basic, []), basic).toBeNull();
     }

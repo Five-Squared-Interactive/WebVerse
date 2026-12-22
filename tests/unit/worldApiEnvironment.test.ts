@@ -91,11 +91,11 @@ describe('Environment — what the 4.0 profiles let a script set', () => {
     });
   });
 
-  it('keeps the two members it had and adds nothing the profiles do not define', async () => {
+  it('keeps the two members it had and adds nothing the profiles and the script interface do not define', async () => {
     await withSandbox((s) => {
       expect(s.evaluate('Object.keys(Environment).sort()')).toEqual({
         ok: true,
-        value: ['SetEnvironmentMap', 'SetSky', 'SetSkyTexture', 'SetSolidColorSky'],
+        value: ['GetSun', 'SetEnvironmentMap', 'SetSky', 'SetSkyTexture', 'SetSolidColorSky', 'SetSun'],
       });
     });
   });

@@ -40,6 +40,7 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { nearestFirst, VOLUME_PER_M, type FogShape } from './fogMaths';
+import { atEachBind, fromDrawnToRef } from '../drawOrigin';
 
 /** Points sampled along each ray inside a volume: enough that a falloff of 0.1 shows no banding at a 5 m cone. */
 export const FOG_VOLUME_STEPS = 12;
@@ -260,7 +261,6 @@ export function createFogVolumeLayer(scene: Scene, camera: Camera, engineKind?: 
   const placed: Placed[] = [];
   let drawCap = Math.max(0, Math.floor(cap));
   let drawn = 0;
-  const toLocal = new Matrix();
   const screen = new Vector2();
 
   return {
@@ -294,6 +294,15 @@ export function createFogVolumeLayer(scene: Scene, camera: Camera, engineKind?: 
       material.setColor4('color', new Color4(volume.color.r, volume.color.g, volume.color.b, volume.color.a));
       material.setFloat('glow', volume.glow);
       material.setTexture('sceneDepth', map);
+      // The eye, and the way from the scene into the volume's own axes, counted from where the scene is drawn about
+      // as this volume is: its faces reach the shader counted from there. Each volume has its own way in.
+      const toLocal = new Matrix();
+      atEachBind(material, scene, (inputs, origin) => {
+        const eye = camera.globalPosition;
+        inputs.setFloat3('eye', eye.x - origin.x, eye.y - origin.y, eye.z - origin.z);
+        mesh.getWorldMatrix().invertToRef(toLocal);
+        inputs.setMatrix('toLocal', fromDrawnToRef(toLocal, origin, toLocal));
+      });
       mesh.material = material;
       placed.push({ mesh, material });
     },
@@ -312,9 +321,7 @@ export function createFogVolumeLayer(scene: Scene, camera: Camera, engineKind?: 
         p.mesh.isVisible = show;
         if (!show || !p.mesh.isEnabled()) return;
         drawn += 1;
-        p.mesh.computeWorldMatrix(true).invertToRef(toLocal);
-        p.material.setVector3('eye', eye);
-        p.material.setMatrix('toLocal', toLocal);
+        p.mesh.computeWorldMatrix(true);
         p.material.setVector3('camForward', forward);
         p.material.setFloat('camFar', camera.maxZ);
         p.material.setVector2('screenSize', screen);

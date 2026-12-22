@@ -62,3 +62,18 @@ export function poseInScene(position: PoseVec | undefined | null, orientation: P
     rotation: { x: qx / q, y: qy / q, z: qz / q, w: qw / q },
   };
 }
+
+/**
+ * The way a camera faces, from its own world matrix: the scene's forward as that matrix carries it, as a unit
+ * vector. Worked out here and not asked of the engine, whose "forward ray" comes from a part of it that only
+ * some worlds load; in a world without it that call throws, and a throw inside a frame stops the frames. A
+ * matrix that is not one faces ahead.
+ */
+export function headFacing(m: ArrayLike<number>): PoseVec {
+  const x = m[8];
+  const y = m[9];
+  const z = m[10];
+  const len = Math.hypot(x ?? Number.NaN, y ?? Number.NaN, z ?? Number.NaN);
+  if (x === undefined || y === undefined || z === undefined || !Number.isFinite(len) || !(len > 0)) return { x: 0, y: 0, z: 1 };
+  return { x: x / len, y: y / len, z: z / len };
+}

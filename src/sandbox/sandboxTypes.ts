@@ -28,6 +28,10 @@
 // The mirror spec a sync session creates a remote visitor with (Babylon-free
 // plain data); re-exported so the entity host and the session reference one shape.
 import type { NetMirrorSpec } from '../net/mirrorBridge';
+import type { GamepadReading, GamepadState } from '../input/gamepad';
+import type { WorldSky } from '../scene/worldSky';
+import type { EntityModel } from '../scene/modelNodes';
+import type { WorldFiles, WorldFilesDeps } from '../files/worldFilesChunk';
 export type { NetMirrorSpec } from '../net/mirrorBridge';
 
 /**
@@ -193,10 +197,14 @@ export interface ScriptInputStateProvider {
   getMoveValue(): Vec2Like;
   /** The current look delta (px): `{x: yaw, y: pitch}`. */
   getLookValue(): Vec2Like;
-  /** Is `key` (a `KeyboardEvent.key` string) currently held? */
+  /** Is `key` (a `KeyboardEvent.key` string) currently held? Asking marks the key as one the world's script reads. */
   isKeyDown(key: string): boolean;
+  /** Forgets the keys the script asked about, as its world closes. Absent: nothing is kept. */
+  forgetKeys?(): void;
   /** Is an immersive-vr session presenting? */
   isVR(): boolean;
+  /** Gamepad slot `index`'s reading in the standard layout, or null (`input/gamepad.ts`). Absent: no gamepads. */
+  getGamepad?(index: number): GamepadReading | null;
 }
 
 /**
@@ -349,6 +357,7 @@ export interface EntityApiHost {
    * ABSENT (the sync `Create` path) `onLoaded` fires on both success AND failure, as
    * the legacy World API does and existing scripts expect. The sync primitive/container/light
    * paths never fail asynchronously, so `onError` never fires for them.
+   * An id whose model is still on its way is taken by a later create: the earlier create is told as for a failed load.
    */
   createEntity(
     spec: CreateEntitySpec,
@@ -422,6 +431,39 @@ export interface EntityApiHost {
   cameraSetPosition(pos: Vec3Like, local: boolean): boolean;
   cameraGetRotation(local: boolean): QuatLike | null;
   cameraSetRotation(rot: QuatLike, local: boolean): boolean;
+  /** The main view's vertical field of view in force, in degrees (script-interface §6.1). */
+  cameraGetFieldOfView?(): number | null;
+  /**
+   * The world's own cameras (script-interface §6.2), by id: make one from plain-data options (null at the limit),
+   * list them, and make one call on one by name. Plain data crosses both ways; no camera ever hands back a picture.
+   */
+  worldCameraCreate?(options: SerializableValue): string | null;
+  worldCameraAll?(): string[];
+  worldCameraCall?(id: string, method: string, args: readonly SerializableValue[]): SerializableValue;
+  /**
+   * The marks profile's lines, sets of points and labels (script-interface §10), by id: make one of a kind from
+   * plain-data options (null where they cannot be read or a bound is reached, undefined where the document does not
+   * declare the profile), and make one call on one by name.
+   */
+  markCreate?(kind: string, options: SerializableValue): string | null | undefined;
+  markCall?(id: string, method: string, args: readonly SerializableValue[]): boolean;
+  /**
+   * A still picture of what one of the world's cameras sees now (script-interface §9.4), or null. It is handed to the
+   * shell's file code, which keeps it for the visitor to save; it never crosses into the sandbox.
+   */
+  worldCameraCapture?(id: string, options: SerializableValue): Promise<{ picture: Blob; width: number; height: number } | null> | null;
+  /** Send plain data to an html entity's page (script-interface §7). */
+  htmlPostMessage?(id: string, data: SerializableValue): boolean;
+  /**
+   * Pages a script makes and moves (script-interface §7.1): make an html entity from plain-data options (its id, or
+   * null where none is made), and put one on the visitor's view in a rectangle, or (null) back in the world.
+   */
+  htmlCreate?(options: SerializableValue): string | null;
+  htmlSetScreen?(id: string, rect: SerializableValue): boolean;
+  htmlGetScreen?(id: string): SerializableValue;
+  /** Ask for the visitor's next press over an html entity's page; `done` is called once when the ask ends. False where no ask is made. */
+  htmlTakeNextPress?(id: string, done: (at: SerializableValue) => void): boolean;
+  htmlLeaveNextPress?(id: string): boolean;
   /**
    * The GROWTH-TIER surface (Environment sky + LightEntity type/
    * properties + BaseEntity interaction state). ALL serializable-in/out (the
@@ -455,6 +497,21 @@ export interface EntityApiHost {
   entityGetSolid(id: string): boolean | null;
   /** Change it, for the entity and what inherits from it; false for an unknown entity, or while it has a body. */
   entitySetSolid(id: string, solid: boolean): boolean;
+  /** The share, 0 to 1, of the sun's direct light that reaches the entity and those under it; false for an unknown entity. */
+  entitySetSunlight?(id: string, share: number): boolean;
+  /** The share set on the entity itself, 1 where none was; null for an unknown entity. */
+  entityGetSunlight?(id: string): number | null;
+  /**
+   * The entity's own node and the nodes that are entities' own, for reading and moving the nodes of its model
+   * (script interface §2.3); null for an unknown entity. The script engine does the rest (scene/modelNodes.ts).
+   */
+  entityModel?(id: string): EntityModel | null;
+  /**
+   * The picture a script names by its address, as a texture the script engine may draw with: read against the
+   * world's address and fetched under the world's rules, as an image entity's is. Null for no address. Whoever
+   * asks lets it go.
+   */
+  imageTexture?(file: string): unknown;
   /** The names of the sounds the entity's model carries. */
   entityGetSoundNames(id: string): string[];
   /** Play, stop or set the volume (0 to 1) of the entity's sounds: the one named, or all (name null). False when none. */
@@ -498,6 +555,11 @@ export interface EntityApiHost {
   inputGetKeyValue(key: string): boolean;
   inputGetPointerRaycast(): PointerRaycastHit | null;
   inputIsVR(): boolean;
+  /**
+   * `Input.GetGamepad(index)`: the pad's buttons and axes, held back until one of its buttons has been pressed in
+   * this world; null otherwise. Optional so that a host without gamepads need not answer.
+   */
+  inputGetGamepad?(index: number): GamepadState | null;
   /**
    * The CAMERA & RIG FOLLOWERS (the third-person camera chain). ALL
    * serializable-in (the handle-as-id invariant: the follow TARGET crosses as an
@@ -594,6 +656,32 @@ export interface PeopleScriptHost {
    * dock in this world (no store, or no editing offered), and every tool is refused.
    */
   dock?(): { addTool(name: string, picture: string | null, press: () => void): string | null; removeTool(id: string): boolean; clearTools(): void } | undefined;
+  /**
+   * The world's way to the programs its store runs (`WorldServer`, script interface §11). Answering undefined: the
+   * store has not been read yet, and a script's calls wait for it. Absent: no such way in this shell.
+   */
+  worldos?(): WorldosScriptHost | undefined;
+}
+
+/**
+ * What `WorldServer.*` reaches. Names and plain data go in; a status and JSON come out. The host builds every
+ * address itself, so nothing a script passes here is ever an address.
+ */
+export interface WorldosScriptHost {
+  /** Null where nothing was sent or nothing usable came back. Never rejects for a refusal. */
+  request(plugin: string, verb: string, body: unknown): Promise<{ status: number; body: unknown } | null>;
+  /** An id, or null where the subscription is refused. */
+  subscribe(plugin: string, topic: string, cb: (body: unknown, n: number) => void, rate?: number): number | null;
+  unsubscribe(id: number): boolean;
+  /** Sends with no answer handed on. False where it was refused at once. Absent: this shell sends nothing. */
+  send?(plugin: string, verb: string, body: unknown): boolean;
+  /** Sends the store took, and sends refused or lost, since the world opened. */
+  sendCounts?(): { sent: number; dropped: number };
+  /**
+   * A plugin's data of a name, exactly `bytes` long, for the shell to fill something with; never handed to a
+   * script. Null where it was not read whole, or `stop` fired first. Absent: this shell reads none.
+   */
+  data?(plugin: string, name: string, bytes: number, stop?: AbortSignal): Promise<Uint8Array | null>;
 }
 
 /**
@@ -609,6 +697,16 @@ export interface ActionsScriptHost {
   on(name: string): boolean;
   off(name: string): void;
   fire(name: string, data: SerializableValue): boolean;
+}
+
+/**
+ * A world's files and pictures (script-interface §9), as the sandbox is given them: the visitor's latest press, which
+ * every file dialog must follow, and where the dialogs may be shown at all. The code that shows them is fetched the
+ * first time a script asks.
+ */
+export interface FilesScriptHost extends Pick<WorldFilesDeps, 'press' | 'noPress' | 'root' | 'presenting' | 'warn' | 'refused' | 'unsaved' | 'host'> {
+  /** Tests only: the file code, in place of the code-split module. */
+  load?: () => Promise<{ createWorldFiles(deps: WorldFilesDeps): WorldFiles }>;
 }
 
 /** Four coarse facts about the system a world runs on (VEML 4.0 §9), and nothing finer. */
@@ -633,6 +731,12 @@ export interface SystemScriptHost {
 
 export interface SandboxOptions {
   /**
+   * Handed the world's sun and clock (script interface §2.2) as the sandbox is made: the sandbox keeps them, its
+   * scripts set them, and whoever draws the world's planets reads them from here. They hold nothing until a script
+   * sets them.
+   */
+  onWorldSky?: (sky: WorldSky) => void;
+  /**
    * A 4.0 world's capability groups (VEML 4.0 §9): those it listed and those this client has. A call into a group it
    * did not list works and is said once; into a group the client lacks, it answers nothing. Absent (a 3.x world): no
    * rule.
@@ -640,6 +744,11 @@ export interface SandboxOptions {
   capabilities?: { listed: ReadonlySet<string>; supported: ReadonlySet<string> };
   /** Where the capability rule's words go. Absent: `onLog`, if given. */
   capabilityWarn?: (message: string) => void;
+  /**
+   * Where the sandbox says, for the page's console, that a world's script was stopped or a callback of it failed
+   * (sandboxCore's SCRIPT_WARNING_LIMITS bound how often). Absent: nothing is said beyond `onLog`.
+   */
+  warn?: (message: string) => void;
   /** `world.supports` and `world.system`. Absent: nothing is supported and `world.system` is null. */
   systemHost?: SystemScriptHost;
   /**
@@ -676,6 +785,8 @@ export interface SandboxOptions {
    * data cross — never a live Babylon node.
    */
   entityApi?: EntityApiHost;
+  /** `File` and a camera's `Capture`. Absent → every save is false, every open and capture null (a shell without files). */
+  files?: FilesScriptHost;
   /** `ClientHints` and `Chat`. Absent → Get is null, Set and Post are false (a shell without the feature). */
   peopleHost?: PeopleScriptHost;
   /**
@@ -717,6 +828,13 @@ export interface SandboxOptions {
    * 1 MB. `0` removes the cap (falls back to the QuickJS built-in default).
    */
   maxStackSizeBytes?: number;
+  /**
+   * Tests only: the source of a function, evaluated in the sandbox at start,
+   * that the host calls in place of the callback registry's `release`. It lets a
+   * test make a release slow, to show that a release runs under a deadline. A
+   * shell never sets it.
+   */
+  releaseForTests?: string;
 }
 
 /**
@@ -765,9 +883,11 @@ export interface Sandbox {
    * Advance host-driven time by `deltaMs`: flush deferred one-shot callbacks,
    * then fire due `setInterval`/`setTimeout` timers (no event loop; the host is
    * the clock). Each resumed callback
-   * is deadline-guarded. No-op when nothing is scheduled.
+   * is deadline-guarded. No-op when nothing is scheduled. `drawsFrame` false
+   * (a frame the shell does not draw) runs no `Time.OnFrame` callback; their
+   * time is owed to them on the next drawn frame. Absent: drawn.
    */
-  tick(deltaMs: number): void;
+  tick(deltaMs: number, drawsFrame?: boolean): void;
   /**
    * Dispose the sandbox ENTIRELY — the context, the runtime, all handles, the
    * timer records, the deferred queue, and the in-sandbox callback registry.

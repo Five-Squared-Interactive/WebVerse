@@ -39,7 +39,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { AssetContainer } from '@babylonjs/core/assetContainer';
-import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import type { TargetCamera } from '@babylonjs/core/Cameras/targetCamera';
 import type { Camera } from '@babylonjs/core/Cameras/camera';
 import type { Observer } from '@babylonjs/core/Misc/observable';
 import { Scene } from '@babylonjs/core/scene';
@@ -61,6 +61,7 @@ import { meshReadyInEveryPass } from './meshReadiness';
 import { createTileTree, tilesToLighten, tilesToRelease, type TileTree } from './tiles3d';
 import { groundMeetsRay } from './sunSight';
 import { createTileFades, type TileFade, type TileFadeHandle, type TileFadeModule } from './tileFade';
+import type { HorizonShadowsHandle, HorizonShadowsModule } from './horizonShadows';
 import { CUBE_SPHERE_SCHEME, readCubeSphere } from './cubeSphere';
 import { createAreaChunks, DEFAULT_CHUNK_RADIUS, type AreaChunks, type TileSurface } from './areaChunks';
 import { emptiesAsNodes, holdPlaces, placesOf } from './holdPlaces';
@@ -77,6 +78,7 @@ import type { IShadowLight } from '@babylonjs/core/Lights/shadowLight';
 import type { ShadowChunkModule } from '../shadowChunk';
 import type { Atmosphere } from './atmosphere';
 import { cloudHintsOf, type CloudHints } from '../../hints/planetHints';
+import { createPicturesView, type PicturesModule, type PicturesView } from './picturesView';
 import { CLOUD_DEFAULTS, CLOUD_LAYER_COUNT, CLOUD_OCTAVES, cloudLayersOf, cloudScaleOf, cloudShadow, type CloudLayer, type CloudSettings } from './clouds';
 import { UNDERWATER_DEFAULTS, WATER_DEFAULTS, createWaterReflections, underwaterLook, type DrawnPicture, type WaterReflectAsk, type WaterReflectModule } from './waterSky';
 import { mirrorAskOf } from './waterMirror';
@@ -291,6 +293,12 @@ export interface SystemSky {
   stars: SkyFrame;
 }
 
+/** The world's sun as one planet has it: toward the sun in the planet's own frame, and the turn from that frame to the world's (by rows). */
+export interface WorldSunOnPlanet {
+  sun: Vec3;
+  toWorld: readonly [Vec3, Vec3, Vec3];
+}
+
 /** The stars and the sun with no air before them (atmosphereChunk.ts): in space, and in the sky of a planet with no air. */
 export interface StarFieldHandle {
   /** Each frame: the eye, the direction toward the sun, and the stars of the planet's own sky. */
@@ -351,7 +359,7 @@ export interface SunEffectsHandle {
 }
 
 export interface SunEffectsModule {
-  createSunEffects(scene: Scene, camera: FreeCamera, opts: { engineKind?: string; bloom: boolean }): SunEffectsHandle;
+  createSunEffects(scene: Scene, camera: TargetCamera, opts: { engineKind?: string; bloom: boolean }): SunEffectsHandle;
 }
 
 /** What the eye sees each frame, for the code-split eye chunk (eyeChunk.ts). */
@@ -376,7 +384,7 @@ export interface EyeHandle {
 
 export interface EyeModule {
   /** `sunbeams`: whether the visitor's tier draws the sun's beams at all. */
-  createEye(scene: Scene, camera: FreeCamera, opts: { engineKind?: string; sunbeams: boolean }): EyeHandle;
+  createEye(scene: Scene, camera: TargetCamera, opts: { engineKind?: string; sunbeams: boolean }): EyeHandle;
 }
 
 /** The temporal anti-aliasing's passes, by the code-split chunk (temporalChunk.ts): they run themselves each frame. */
@@ -388,7 +396,7 @@ export interface TemporalHandle {
 
 export interface TemporalModule {
   /** `upscale`: the share of the screen's width and height the scene is drawn at, 0.5 to 1. */
-  createTemporal(scene: Scene, camera: FreeCamera, opts: { engineKind?: string; upscale: number }): TemporalHandle;
+  createTemporal(scene: Scene, camera: TargetCamera, opts: { engineKind?: string; upscale: number }): TemporalHandle;
 }
 
 /** The view's look each frame, for the code-split chunk (gradeFocusChunk.ts). */
@@ -407,7 +415,7 @@ export interface GradeFocusHandle {
 
 export interface GradeFocusModule {
   /** `fetchImpl` fetches the world's table; `warn` says when it cannot be had. */
-  createGradeFocus(scene: Scene, camera: FreeCamera, opts: { engineKind?: string; fetchImpl: (url: string) => Promise<Response>; warn: (name: string, detail: string) => void }): GradeFocusHandle;
+  createGradeFocus(scene: Scene, camera: TargetCamera, opts: { engineKind?: string; fetchImpl: (url: string) => Promise<Response>; warn: (name: string, detail: string) => void }): GradeFocusHandle;
 }
 
 export interface CloudsModule {
@@ -481,6 +489,12 @@ export interface PlanetView {
    * hour the same for every visitor on it.
    */
   setSystemSky?(sky: SystemSky | null): void;
+  /**
+   * The world's own sun (the planet profile, A world's sun and clock), or null where the world has none. While it
+   * has one the planet is lit from it and its own day places no sun, held or not, and its stars stand still in the
+   * world's coordinates.
+   */
+  setWorldSun?(sun: WorldSunOnPlanet | null): void;
   /** The eye's height over the ground under it, metres, as last looked at while held. */
   height(): number;
   /** The seconds of terrain where the eye looks still to come, at the rate tiles are arriving (terrainBacklogS). */
@@ -489,7 +503,7 @@ export interface PlanetView {
 
 export interface PlanetViewOptions {
   scene: Scene;
-  camera: FreeCamera;
+  camera: TargetCamera;
   planet: VemlPlanet;
   /** The world URL's fragment, without '#'. */
   fragment: string;
@@ -565,6 +579,13 @@ export interface PlanetViewOptions {
    */
   now?: () => number;
   /**
+   * The world's own clock (the planet profile, A world's sun and clock), read when wanted: the world's time now in
+   * seconds, which the planet's hour and tide are then read off in place of the visitor's clock, and its rate, at
+   * which the clouds drift and an undeclared day passes. Null, or absent, where the world has none.
+   * A cloud map's sequence of pictures follows its time too.
+   */
+  worldClock?: () => { timeS: number; rate: number } | null;
+  /**
    * The sun's shadows, read each frame: while true, the blocks near the visitor
    * cast the sun's shadows (the scene's first directional light) and they and
    * the far terrain receive them. Off without it.
@@ -572,6 +593,11 @@ export interface PlanetViewOptions {
   sunShadows?: () => boolean;
   /** How far from the eye, in metres, the sun's shadows reach, read each frame; `auto` or absent for as far as the blocks are drawn. */
   shadowReach?: () => number | 'auto';
+  /**
+   * The near and far planes the world itself asks for, read each frame: each one given replaces the plane the planet
+   * would choose for where the eye is. Absent, or a plane left out, the planet chooses.
+   */
+  clip?: () => { near?: number; far?: number };
   /**
    * What the sun's shadows are drawn with: the visitor's shadow-map size (0
    * draws none, whatever the world asks) and the code-split shadow chunk.
@@ -584,6 +610,8 @@ export interface PlanetViewOptions {
    * quality tier's `waterReflections: false` turns them off for the visitor.
    */
   waterReflections?: () => WaterReflectAsk;
+  /** Test seam: fetches the drawing of a planet's pictures, its night lights and cloud map, the first time one is wanted (default: dynamic `import('./picturesChunk')`). */
+  loadPictures?: () => Promise<PicturesModule>;
   /** Test seam: fetches the reflections' code-split chunk the first time they are on (default: dynamic `import('./waterReflectChunk')`). */
   loadWaterReflections?: () => Promise<WaterReflectModule>;
   /**
@@ -607,6 +635,8 @@ export interface PlanetViewOptions {
   loadBlockLight?: () => Promise<BlockLightModule>;
   /** Test seam: fetches the terrain tiles' dissolve (default: dynamic `import('./tileFadeChunk')`). */
   loadTileFade?: () => Promise<TileFadeModule>;
+  /** Test seam: fetches the terrain's horizon shadows, for a planet that names horizon data (default: dynamic `import('./horizonShadowsChunk')`). */
+  loadHorizonShadows?: () => Promise<HorizonShadowsModule>;
   /**
    * How strongly the sky's fill light is turned and coloured, 0 (as the
    * world set its hemispheric light) to 2: read live, from the world's
@@ -658,6 +688,8 @@ export const BODY_GROUP = 1;
  * after them showed through.
  */
 export const HELD_CLOUDS_GROUP = 2;
+/** The least height of the sphere a planet's night lights are carried on, as a share of its radius: above its ground where it has no air to be above. */
+const PICTURE_CARRIER_SHARE = 0.02;
 /** Frames new cloud layers are ready before the layers they replace are let go: a marched volume's first frames are a picture of the one before. */
 const CLOUDS_SETTLE_FRAMES = 2;
 /**
@@ -1024,6 +1056,23 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
       }
     })(),
   );
+  // The terrain's long shadows at a low sun (horizonShadows.ts), for a planet whose description names horizon data:
+  // fetched then, and a tile that arrives meanwhile waits for it, since a plugin put on a material that has drawn
+  // rebuilds its shader. A planet that names none fetches nothing and waits for nothing.
+  let horizonFx: HorizonShadowsHandle | undefined;
+  let horizonGate: Promise<void> | undefined;
+  const loadHorizon = (directions: number) => {
+    horizonGate = track(
+      (async () => {
+        try {
+          const m = await (o.loadHorizonShadows ?? (() => import('./horizonShadowsChunk')))();
+          if (!gone) horizonFx = m.createHorizonShadowsOn(scene, { isTileMaterial: (mat) => tileMaterials.has(mat), root, directions, warn: (name) => o.warn(name, planet.src.resolved) });
+        } catch (err) {
+          o.warn('veml:planet:horizon-unavailable', String(err));
+        }
+      })(),
+    );
+  };
 
   // The description, then its terrain, and its surface scheme's blocks.
   let tree: TileTree | undefined;
@@ -1045,6 +1094,8 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
         camera,
         canvas: scene.getEngine().getRenderingCanvas(),
         edit: offer,
+        // The world the visitor opened; with none known, no write origin vouches and nothing is offered.
+        documentUrl: o.worldUrl ?? '',
         hint: (n) => o.hint?.(n) ?? null,
         // How the things that move are drawn: the world's hints under the visitor's choice, read live.
         things: () => thingsLookOf((n) => o.hint?.(n), o.quality?.things?.() ?? 'auto'),
@@ -1072,6 +1123,9 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
     }
   };
   let description: PlanetDescription | undefined;
+  /** The pictures the description names, its night lights and cloud map, and their view once one is first wanted. */
+  let picturesNamed: PlanetDescription['pictures'];
+  let pictures: PicturesView | undefined;
   // The worlds on the planet's surface, once its description has said which.
   let sites: Sites | undefined;
   /**
@@ -1117,7 +1171,9 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
         }
         for (const w of read.warnings) o.warn(w, planet.src.resolved);
         description = read.description;
+        if (description.horizon) loadHorizon(description.horizon.directions);
         markStage('planet-description');
+        picturesNamed = read.description.pictures;
         // A scheme this shell does not know is ignored: the planet is drawn from its terrain.
         const surface = read.description.surface;
         if (surface?.scheme === CUBE_SPHERE_SCHEME) {
@@ -1193,12 +1249,16 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
   // The day: the sun fixed in the planet's frame as it turns (sun.ts). A planet that declares its day has the
   // same hour for every visitor, read off the visitor's own clock; one that does not has the shell's, on a clock
   // that starts with the view. `dayClockS` is the view's own either way, and what the sky's animations run on.
-  const nowS = () => (o.now ?? Date.now)() / 1000;
+  // A world with a clock of its own gives the time in place of the visitor's clock, and the rate time passes at.
+  const nowS = () => o.worldClock?.()?.timeS ?? (o.now ?? Date.now)() / 1000;
+  const rateNow = () => o.worldClock?.()?.rate ?? 1;
   const { day, shared: dayShared } = planetDay(planet, arrived.at[1]);
   const tideClock = planetTide(planet);
   let dayClockS = 0;
+  /** The view's own clock for the hour of a planet that declares no day: it passes at the world clock's rate. */
+  let hourClockS = 0;
   /** The seconds the day's hour is read at: since the epoch where the day is the planet's, else since the view opened. */
-  const dayAtS = () => (dayShared ? nowS() : dayClockS);
+  const dayAtS = () => (dayShared ? nowS() : hourClockS);
   /** A planet-frame direction in the scene. */
   const toSceneVector = (v: Vec3): Vector3 => {
     const [x, y, z] = anchor.axes;
@@ -1226,7 +1286,20 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
    * The system's sky, where it is the one drawn by: not while this planet holds the visitor and declares its own day,
    * whose hour the planet profile makes the same for every visitor on it.
    */
-  const givenSky = (): SystemSky | null => (held && dayShared ? null : systemSky);
+  const givenSky = (): SystemSky | null => {
+    if (worldSun) return { sun: toSceneVector(worldSun.sun), stars: worldStars(worldSun) };
+    return held && dayShared ? null : systemSky;
+  };
+  /** The world's own sun, where it has one: it comes before the planet's day and the system's sky alike. */
+  let worldSun: WorldSunOnPlanet | null = null;
+  /** The stars under the world's sun: the planet's own, in a sky that stands still in the world's coordinates. */
+  const worldStars = (w: WorldSunOnPlanet): SkyFrame => {
+    const [x, y, z] = anchor.axes;
+    const toPlanetM = Matrix.FromValues(x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, 0, 0, 0, 1);
+    const [a, b, c] = w.toWorld;
+    const toWorldM = Matrix.FromValues(a[0], b[0], c[0], 0, a[1], b[1], c[1], 0, a[2], b[2], c[2], 0, 0, 0, 0, 1);
+    return { ...ownSkyFrame(), toStars: toPlanetM.multiply(toWorldM) };
+  };
   /** Toward the sun in the scene by its own day. */
   const daySun = (): Vector3 => toSceneVector(sunDirection(day, dayAtS())).normalize();
   const skyFrame = (): SkyFrame => givenSky()?.stars ?? ownSkyFrame();
@@ -1288,6 +1361,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
   };
   const driveSun = (eyeOnPlanet: Vec3, deltaMs: number) => {
     dayClockS += deltaMs / 1000;
+    hourClockS += (deltaMs / 1000) * rateNow();
     sunNow = givenSky()?.sun.normalize() ?? daySun();
     const sun = toPlanet(sunNow);
     let light = scene.lights.find((l) => l.getClassName() === 'DirectionalLight') as DirectionalLight | undefined;
@@ -1459,6 +1533,18 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
     veil.update({ eye: eye.clone(), centre, toPlanet: toPlanetM, sun, hazeToward, hazeAway, hazeZenith, hazeBeta: cloudHaze.beta, hazeHeight: air.rayleighHeight, fog, fogLight: lit });
   };
 
+  // The planet's pictures in this view: nothing of them is made or fetched for a planet whose description names none.
+  const picturesOf = (): PicturesView | undefined => {
+    if (pictures || !picturesNamed || gone) return pictures;
+    pictures = createPicturesView({
+      scene, pictures: picturesNamed, load: o.loadPictures ?? (() => import('./picturesChunk')), fetchImpl: (u) => o.fetchImpl(u), warn: o.warn, track,
+      ...(o.atmosphere?.engineKind ? { engineKind: o.atmosphere.engineKind } : {}),
+      // Carried above the ground and the air: the air's top where there is air, and never lower than a share of the radius.
+      planetRadius: planet.radius, carrierRadius: planet.radius + Math.max(atmosphere ? air.top : 0, PICTURE_CARRIER_SHARE * planet.radius),
+      ...(planet.dayLength !== undefined ? { dayLength: planet.dayLength } : {}),
+    });
+    return pictures;
+  };
   // The clouds: fetched once the world's cover any of the sky, then a layer drawn for each the world
   // lists, kept in step with its hints, and their shadows on the scene's lit materials.
   let cloudChunk: CloudsModule | undefined;
@@ -1513,10 +1599,13 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
   /** How the layers are drawn now, flat or as volumes and with how many steps: a change draws them anew. */
   let cloudsMode = '';
   const drawClouds = (eye: Vector3, deltaMs: number, away = false) => {
-    cloudTimeS += deltaMs / 1000;
-    const layers = cloudsWanted();
-    if (!layers || !atmosphere?.loadClouds) return;
-    if (!cloudChunk) {
+    cloudTimeS += (deltaMs / 1000) * rateNow();
+    const hinted = cloudsWanted();
+    if (!hinted || !atmosphere?.loadClouds) return;
+    // A cloud map stands in the place of the layers the hints give: one layer, or none while its first picture is on its way.
+    const mapped = picturesOf()?.cloudMapLayers(hinted, nowS());
+    const layers = mapped ?? hinted;
+    if (!mapped && !cloudChunk) {
       if (cloudsAsked || !layers.some((l) => l.cover > 0)) return;
       cloudsAsked = true;
       const { loadClouds } = atmosphere;
@@ -1541,7 +1630,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
     const volume = !away && sky?.cloudVolume === true && o.hint?.('planet.cloud-volume') !== 'off'
       ? { steps: sky.cloudSteps ?? 32, lightSteps: sky.cloudLightSteps ?? 4, scale: cloudScaleOf(sky.cloudScale ?? 1, o.hint?.('planet.cloud-detail')) }
       : undefined;
-    const mode = JSON.stringify({ volume: volume ?? null, away });
+    const mode = mapped ? JSON.stringify({ map: true, away }) : JSON.stringify({ volume: volume ?? null, away });
     if (mode !== cloudsMode) {
       for (const { handle } of cloudLayers.splice(0)) retiringClouds.push({ handle, away: cloudsAway });
       cloudsMode = mode;
@@ -1551,7 +1640,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
     // A layer for each the world lists: new ones drawn, those it no longer lists let go.
     while (cloudLayers.length < layers.length) {
       const layer = layers[cloudLayers.length]!;
-      const handle = cloudChunk.createClouds(scene, layer, { ...(engineKind ? { engineKind } : {}), octaves, ...(volume ? { volume } : {}) });
+      const handle = mapped ? pictures!.createCloudMap(layer) : cloudChunk!.createClouds(scene, layer, { ...(engineKind ? { engineKind } : {}), octaves, ...(volume ? { volume } : {}) });
       if (away) {
         handle.setGroup?.(BODY_GROUP);
         handle.setOutside?.(true);
@@ -1572,13 +1661,16 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
         drawn.drawn = key;
       }
     });
-    layersDrawn = layers;
-    shadows ??= cloudChunk.createCloudShadows(scene, { ...(engineKind ? { engineKind } : {}) });
-    const all = JSON.stringify(layers);
-    if (all !== shadowsDrawn) {
-      shadows.setLayers(layers);
+    // A cloud map casts no shadow and dims no flare: what the layers before it cast, where there were any, is taken off.
+    const shading = mapped ? layersDrawn.map((l) => ({ ...l, cover: 0 })) : layers;
+    layersDrawn = mapped ? [] : layers;
+    if (!mapped) shadows ??= cloudChunk!.createCloudShadows(scene, { ...(engineKind ? { engineKind } : {}) });
+    const all = JSON.stringify(shading);
+    if (shadows && all !== shadowsDrawn) {
+      shadows.setLayers(shading);
       shadowsDrawn = all;
     }
+    if (mapped) pictures!.showCloudMap(cloudLayers.map((l) => l.handle), nowS());
     const c = anchor.apply([0, 0, 0]);
     const centre = new Vector3(c[0], c[1], c[2]);
     const [x, y, z] = anchor.axes;
@@ -1599,7 +1691,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
     const noHaze = { beta: 0, height: cloudHaze.height, planetRadius: cloudHaze.planetRadius };
     const outside = (handle: CloudsHandle) => handle.update(eyeAtOwnSize, drawn, toPlanetM, sun, cloudTimeS, noHaze, 1, { centre: drawn, scale: k });
     for (const { handle } of cloudLayers) (away ? outside : inside)(handle);
-    shadows.update(centre, toPlanetM, away ? sun : sunInScene(), cloudTimeS, away ? 0 : 1);
+    shadows?.update(centre, toPlanetM, away ? sun : sunInScene(), cloudTimeS, away ? 0 : 1);
     // The layers drawn before go once these have been ready to draw for a few frames; until then they are drawn as they were.
     if (retiringClouds.length > 0) {
       cloudsReadyFrames = cloudLayers.every(({ handle }) => handle.isReady()) ? cloudsReadyFrames + 1 : 0;
@@ -1610,6 +1702,28 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
     }
   };
 
+  // The night lights, where the description names them: placed as the clouds are, in their group, lit by no one and
+  // shown where the sun the planet is lit by is down.
+  const drawNightLights = (eye: Vector3, away = false) => {
+    const pictures = picturesNamed?.nightLights ? picturesOf() : undefined;
+    if (!pictures) return;
+    const c = anchor.apply([0, 0, 0]);
+    const centre = new Vector3(c[0], c[1], c[2]);
+    const [x, y, z] = anchor.axes;
+    const toPlanetM = Matrix.FromValues(x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, 0, 0, 0, 1);
+    if (!away) {
+      pictures.drawNightLights({ eye, centre, toPlanet: toPlanetM, sun: sunInScene(), group: HELD_CLOUDS_GROUP, outside: false });
+      scene.setRenderingAutoClearDepthStencil(HELD_CLOUDS_GROUP, false, false, false);
+      return;
+    }
+    const k = drawnNear?.scale ?? 1;
+    const about = drawnNear?.about ?? [0, 0, 0];
+    const drawn = new Vector3(k * c[0] + (1 - k) * about[0], k * c[1] + (1 - k) * about[1], k * c[2] + (1 - k) * about[2]);
+    const light = scene.lights.find((l) => l.getClassName() === 'DirectionalLight') as DirectionalLight | undefined;
+    const sun = light ? light.direction.scale(-1).normalize() : sunInScene();
+    pictures.drawNightLights({ eye: drawn.add(eye.subtract(drawn).scale(1 / k)), centre: drawn, toPlanet: toPlanetM, sun, drawn: { centre: drawn, scale: k }, group: BODY_GROUP, outside: true });
+    scene.setRenderingAutoClearDepthStencil(BODY_GROUP, false, false, false);
+  };
   // The sun's flare and the bloom: fetched once the world wants either, then as strong as it asks,
   // the flare dimmed by the air and cloud in front of the sun and gone with the ground in the way.
   let effects: SunEffectsHandle | undefined;
@@ -2172,7 +2286,8 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
    * mesh hangs where they did.
    */
   const mergeParts = (container: AssetContainer, name: string) => {
-    const all = container.meshes.filter((m): m is Mesh => m instanceof Mesh && m.material?.name === name && m.getTotalVertices() > 0);
+    // A part that carries horizon data is left as it is: merging keeps only the vertex data the engine names.
+    const all = container.meshes.filter((m): m is Mesh => m instanceof Mesh && m.material?.name === name && m.getTotalVertices() > 0 && !m.isVerticesDataPresent('horizon0'));
     // Only parts whose vertices carry the same data merge (the parts in colours carry no texture
     // coordinates); a tile whose parts cannot is drawn as they are, never dropped.
     const alike = new Map<string, Mesh[]>();
@@ -2320,6 +2435,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
           read = true;
           reading++;
           const container = await o.loadGlb(bytes, url);
+          if (horizonGate) await horizonGate;
           if (!tiles.has(url)) {
             container.dispose();
             return;
@@ -2367,6 +2483,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
     container.addAllToScene();
     // Its dissolve on its materials before they first draw: put on after, it would rebuild their shaders.
     fadeFx?.update();
+    horizonFx?.update();
     t.fadable = container.meshes.every((m) => !m.material || !!m.material.pluginManager?.getPlugin('TileFade'));
     // Drawn once what they are drawn with is built: a tile of a new kind does not stall the frame.
     for (const m of container.meshes) compileAhead(m);
@@ -2430,6 +2547,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
           }
           if (res.status === 204) return;
           const container = await o.loadGlb(await res.arrayBuffer(), url);
+          if (horizonGate) await horizonGate;
           if (tiles.get(url) !== t) {
             container.dispose();
             return;
@@ -2933,7 +3051,9 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
   const letGoOfTiles = () => {
     let total = 0;
     for (const t of tiles.values()) total += t.gpuBytes ?? 0;
-    if (tiles.size <= shown.size + keep && total <= heldBytes) return;
+    // What the planet's pictures hold on the card comes out of what its tiles may.
+    const tileBytes = heldBytes - (pictures?.heldBytes() ?? 0);
+    if (tiles.size <= shown.size + keep && total <= tileBytes) return;
     const from = heldFrom;
     let shownBytes = 0;
     const shownKeys = new Set<string>();
@@ -2961,7 +3081,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
       letGoBy[reason][d] = (letGoBy[reason][d] ?? 0) + 1;
       everLetGo.add(url);
     };
-    for (const u of tilesToRelease(idle, { keep, ceilingBytes: Math.max(0, heldBytes - shownBytes), heldKeys: shownKeys, onLetGo })) unloadTile(u);
+    for (const u of tilesToRelease(idle, { keep, ceilingBytes: Math.max(0, tileBytes - shownBytes), heldKeys: shownKeys, onLetGo })) unloadTile(u);
   };
   /**
    * Far tiles keep only what the GPU draws: the page's copy of their vertices is dropped (Babylon's
@@ -3027,6 +3147,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
   const bodyFrame = (deltaMs: number) => {
     // Its day goes on while it does not hold the visitor: its sky may be the system's.
     dayClockS += deltaMs / 1000;
+    hourClockS += (deltaMs / 1000) * rateNow();
     if (sunFromAfar) {
       sunNow = givenSky()?.sun.normalize() ?? daySun();
       const light = scene.lights.find((l) => l.getClassName() === 'DirectionalLight') as DirectionalLight | undefined;
@@ -3040,6 +3161,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
     chunks?.update({ toScene: (p) => anchor.apply(p), fromScene: (s) => anchor.unapply(s), feet: undefined, active: false, tiles: [] });
     letGoOfTiles();
     drawClouds(eye, deltaMs, true);
+    drawNightLights(eye, true);
     drawShell(eye);
     drawStars(eye, sunFromAfar, sunNow);
   };
@@ -3228,6 +3350,9 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
       }
       // Never by a height over the eye's altitude: the ground looked for every few frames lags an eye coming down fast.
       camera.minZ = Math.max(zoom > 0 ? Math.max(0.05, zoom / 1000) : standingNear, view.height() * NEAR_PER_CLEARANCE);
+      const asked = o.clip?.();
+      if (asked?.near !== undefined) camera.minZ = asked.near;
+      if (asked?.far !== undefined) camera.maxZ = asked.far;
       driveSun(eyeOnPlanet, deltaMs);
       drawAir(eye, eyeOnPlanet);
       // The air seen from outside, kept until the planet's own sky is ready to draw it, so it is never without air.
@@ -3238,6 +3363,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
         } else drawShell(eye);
       }
       drawClouds(eye, deltaMs);
+      drawNightLights(eye);
       // With no air, the sky is space's; and with air, until its own sky is ready to draw its stars.
       drawStars(eye, !atmosphere || !sky?.isReady(), sunInScene());
       drawEffects(eye, eyeOnPlanet);
@@ -3369,6 +3495,9 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
     setSystemSky(sky) {
       systemSky = sky;
     },
+    setWorldSun(sun) {
+      worldSun = sun;
+    },
     setSunFromAfar(on) {
       sunFromAfar = on && !held;
     },
@@ -3376,6 +3505,7 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
       root.setEnabled(on);
       shell?.setEnabled(on);
       for (const { handle } of [...cloudLayers, ...retiringClouds]) handle.setEnabled?.(on);
+      pictures?.setShown(on);
     },
     // The ground is looked for under the eye only every few frames, and from high up may not be found at all: never
     // higher than the eye's altitude over the planet now, or a visitor flying in from space at the speed of their
@@ -3390,6 +3520,8 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
       askAgainQueued = [];
       fadeFx?.dispose();
       fadeFx = undefined;
+      horizonFx?.dispose();
+      horizonFx = undefined;
       shell?.dispose();
       shell = undefined;
       for (const { handle } of [...cloudLayers.splice(0), ...retiringClouds]) handle.dispose();
@@ -3398,6 +3530,8 @@ export async function createPlanetView(o: PlanetViewOptions): Promise<PlanetView
       retiringClouds = [];
       shadows?.dispose();
       shadows = undefined;
+      pictures?.dispose();
+      pictures = undefined;
       water.dispose();
       sway.dispose();
       blockLight.dispose();

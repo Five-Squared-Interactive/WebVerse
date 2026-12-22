@@ -19,6 +19,7 @@ import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import { DynamicTexture, StandardMaterial } from '../engine/shaderImports';
+import { SHELL_INTERFACE_MASK } from '../scene/cameras/cameraLayers';
 
 export const VR_MESSAGES_MESH = 'vr-messages';
 
@@ -59,6 +60,8 @@ function fit(ctx: HudContext, text: string, max: number): string {
 export function createVrMessagesHud(scene: Scene): VrMessagesHud {
   const mesh: Mesh = CreatePlane(VR_MESSAGES_MESH, { width: PLANE_W, height: PLANE_H }, scene);
   mesh.isPickable = false;
+  // The shell's own panel: a world's own camera never draws it.
+  mesh.layerMask = SHELL_INTERFACE_MASK;
   mesh.isVisible = false;
   mesh.position.set(OFFSET.x, OFFSET.y, OFFSET.z);
   const texture = new DynamicTexture(`${VR_MESSAGES_MESH}:tex`, { width: TEX_W, height: TEX_H }, scene, true);

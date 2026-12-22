@@ -27,6 +27,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { entryNarrowsFirst, namedServices, policyProblems } from './outer-page.mjs';
 
 /**
@@ -74,6 +75,53 @@ export function outerScripts(read, page = 'app.html', extra = []) {
 }
 
 /**
+ * The most the outer page's first paint may weigh, gzipped: every script it
+ * downloads before any world (what the page names, and what those import
+ * statically). A count's rules, with their list of top-level domains, are
+ * loaded only once a world is in; this keeps them, and anything as heavy,
+ * from creeping back onto the open path.
+ */
+export const OUTER_FIRST_PAINT_GZIP_BYTES = 32_000;
+
+/** The start of publicHost.ts's list of top-level domains, as it stands in any build that carries the list. */
+export const ROOT_ZONE_MARKER = 'aaa aarp abb abbott';
+
+/**
+ * The scripts the outer page downloads before any world: what it names
+ * (script tags and module preloads) and what those import statically. A
+ * dynamic `import()` is a later download and is not followed.
+ */
+export function firstPaintScripts(read, page = 'app.html') {
+  const seen = new Set();
+  const walk = (path) => {
+    if (path === null || seen.has(path)) return;
+    const text = read(path);
+    if (text === undefined) return;
+    seen.add(path);
+    // `import{a}from"./x.js"`, `export{a}from"./x.js"` and the bare `import"./x.js"`; never `import("./x.js")`.
+    for (const m of text.matchAll(/from\s*["'`]([^"'`]+\.m?js)["'`]|(?<![\w$.])import\s*["'`]([^"'`]+\.m?js)["'`]/g)) {
+      walk(under(path, m[1] ?? m[2]));
+    }
+  };
+  const html = read(page) ?? '';
+  for (const m of html.matchAll(/<(?:script[^>]*\ssrc|link[^>]*\srel="modulepreload"[^>]*\shref)="([^"]+\.m?js)"/g)) walk(under(page, m[1]));
+  return [...seen];
+}
+
+/** What is wrong with the outer page's first paint: a script carrying the list of top-level domains, or a total over the limit. */
+export function firstPaintProblems(read, page = 'app.html') {
+  const scripts = firstPaintScripts(read, page);
+  const problems = scripts
+    .filter((path) => (read(path) ?? '').includes(ROOT_ZONE_MARKER))
+    .map((path) => `${path} carries the list of top-level domains, which is loaded only once a world is in (outer/publicHost.ts)`);
+  const total = scripts.reduce((sum, path) => sum + gzipSync(read(path) ?? '').length, 0);
+  if (total > OUTER_FIRST_PAINT_GZIP_BYTES) {
+    problems.push(`the first paint's scripts weigh ${total} bytes compressed, over the limit of ${OUTER_FIRST_PAINT_GZIP_BYTES}: ${scripts.join(', ')}`);
+  }
+  return problems;
+}
+
+/**
  * What `text` holds that the outer page may not carry, as short marks: what
  * its policy forbids, and any mention of the browser's service workers.
  * A name that only ends the same way (`isFunction(`, `x.eval(`) is not one.
@@ -104,6 +152,14 @@ function main() {
     process.exit(1);
   }
   console.log(`[outer-bundle] OK: ${scripts.length} scripts the outer page can load, none with code from text, compiled code or a service worker`);
+  const paint = firstPaintProblems(read, 'app.html');
+  if (paint.length > 0) {
+    for (const line of paint) console.error(`[outer-bundle] ${line}`);
+    process.exit(1);
+  }
+  const painted = firstPaintScripts(read, 'app.html');
+  const weight = painted.reduce((sum, path) => sum + gzipSync(read(path) ?? '').length, 0);
+  console.log(`[outer-bundle] OK: the first paint downloads ${painted.length} scripts, ${weight} bytes compressed (limit ${OUTER_FIRST_PAINT_GZIP_BYTES}), without the list of top-level domains`);
   // The services a world is handed to, the lines of the page's policy that have to agree with them, and the
   // rest of the policy, which has to be as narrow as it was.
   const drift = policyProblems(read('app.html') ?? '');
@@ -119,9 +175,11 @@ function main() {
     process.exit(1);
   }
   const services = namedServices(read('app.html') ?? '');
+  const counts = /<meta name="webverse-count" content="([^"]*)"/.exec(read('app.html') ?? '')?.[1];
   console.log(
-    `[outer-bundle] OK: ${services.length > 0 ? `worlds are handed to ${services.join(' or ')}; the markup lets a form go there or to an https site, the page's first statement narrows that to the services it has, and it asks nobody but itself for anything` : 'the page names no service to hand worlds to, no form may leave it, and it asks nobody but itself for anything'}`,
+    `[outer-bundle] OK: ${services.length > 0 ? `worlds are handed to ${services.join(' or ')}; the markup lets a form go there or to an https site, the page's first statement narrows that to the services it has, and it asks them nothing` : 'the page names no service to hand worlds to, no form may leave it, and it asks no service anything'}`,
   );
+  console.log(`[outer-bundle] ${counts ? `the page counts the worlds opened in it at ${counts}, with nothing that names the visitor` : 'the page counts nothing (no webverse-count)'}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

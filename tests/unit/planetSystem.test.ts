@@ -104,11 +104,13 @@ interface Fake {
   sunFromAfar?: boolean;
   /** The system's sky it was last given to draw by, or null for its own. */
   systemSky?: unknown;
+  /** The world’s sun it was last given, in its own frame, with the turn from its frame to the world’s; null for none; absent if never told. */
+  worldSun?: { sun: Vec3; toWorld: [Vec3, Vec3, Vec3] } | null;
   /** How much smaller, and about which scene point, the planet was last drawn: none at its own size. */
   near?: { scale: number; about: Vec3 };
 }
 
-const setup = async (o: { air?: string; fragment?: string; root?: boolean; rootGravity?: number; spaceGravity?: number; moonAt?: Vec3; planetReach?: number; hints?: Record<string, string>; treeDocuments?: () => number } = {}) => {
+const setup = async (o: { air?: string; fragment?: string; root?: boolean; rootGravity?: number; spaceGravity?: number; moonAt?: Vec3; planetReach?: number; hints?: Record<string, string>; treeDocuments?: () => number; worldSun?: () => Vec3 | null; worldClock?: () => { timeS: number; rate: number } | null } = {}) => {
   const engine = new NullEngine();
   const scene = new Scene(engine);
   const camera = new FreeCamera('c', new Vector3(0, 0, 0), scene);
@@ -157,6 +159,9 @@ const setup = async (o: { air?: string; fragment?: string; root?: boolean; rootG
       setSystemSky(sky: unknown) {
         f.systemSky = sky;
       },
+      setWorldSun(sun: { sun: Vec3; toWorld: [Vec3, Vec3, Vec3] } | null) {
+        f.worldSun = sun;
+      },
       height: () => f.height,
     };
   };
@@ -179,6 +184,8 @@ const setup = async (o: { air?: string; fragment?: string; root?: boolean; rootG
     createView: createView as never,
     fade: (go) => go(),
     ...(o.treeDocuments ? { treeDocuments: o.treeDocuments } : {}),
+    ...(o.worldSun ? { worldSun: o.worldSun } : {}),
+    ...(o.worldClock ? { worldClock: o.worldClock } : {}),
   });
   const c = {
     feet: new Vector3(0, 0, 0),
@@ -235,6 +242,11 @@ describe('a planet carrying a moon', () => {
     expect(s.moonNode.parent).not.toBeNull();
     s.moonNode.computeWorldMatrix(true);
     close(s.moonNode.getAbsolutePosition().asArray(), root.anchor.apply([0, 0, 80000]));
+    // That node's own axes are the world's: it is what a script's places are told through, and the entity's own
+    // position under it is still where the world put it.
+    expect(s.system.worldFrame()).toBe(s.moonNode.parent);
+    expect(s.system.worldFrame().name).toBe('planet-world');
+    close(s.moonNode.position.asArray(), [0, 0, 80000]);
     s.engine.dispose();
   });
 
@@ -626,6 +638,74 @@ describe('a world that includes planets', () => {
     expect(p.held.at(-1)).toBe(true);
     close(s.c.feet.asArray(), [0, 1000, 0]);
     close(p.anchor.unapply(s.c.feet.asArray() as Vec3), [0, 0, -26000]);
+    s.engine.dispose();
+  });
+});
+
+describe('a world’s sun and clock, across its planets', () => {
+  it('tells every planet the world’s sun in that planet’s own frame, however the world has turned what includes it', async () => {
+    let sun: Vec3 | null = [0, 0, 1];
+    const s = await setup({ worldSun: () => sun });
+    // The moon's carrier is turned a quarter about +y: the moon's +x points along the world's −z.
+    s.moonNode.rotation.y = Math.PI / 2;
+    await s.system.addPlanet(s.moon, MOON_URL, s.moonNode);
+    s.system.tick(16);
+    const root = s.fakes.get(s.planet)!;
+    const moon = s.fakes.get(s.moon)!;
+    // The root planet's frame is the world's.
+    close(root.worldSun!.sun, [0, 0, 1], 1e-9);
+    close(root.worldSun!.toWorld[0], [1, 0, 0], 1e-9);
+    // In the moon's frame the world's +z is its −x; and its frame goes back to the world's by the same turn.
+    close(moon.worldSun!.sun, [-1, 0, 0], 1e-9);
+    const back = moon.worldSun!.toWorld.map((row) => row[0] * moon.worldSun!.sun[0] + row[1] * moon.worldSun!.sun[1] + row[2] * moon.worldSun!.sun[2]);
+    close(back, [0, 0, 1], 1e-9);
+    // The world turns the moon on: the sun in the moon's frame follows in the same frame.
+    s.moonNode.rotation.y = Math.PI;
+    s.system.tick(16);
+    close(moon.worldSun!.sun, [0, 0, -1], 1e-9);
+    // A sun set anew is told anew.
+    sun = [0, 1, 0];
+    s.system.tick(16);
+    close(root.worldSun!.sun, [0, 1, 0], 1e-9);
+    close(moon.worldSun!.sun, [0, 1, 0], 1e-9);
+    // And the world with no sun of its own again says so to each.
+    sun = null;
+    s.system.tick(16);
+    expect(root.worldSun).toBeNull();
+    expect(moon.worldSun).toBeNull();
+    s.engine.dispose();
+  });
+
+  it('tells the held planet the world’s sun in its own frame wherever the visitor has walked on it', async () => {
+    const s = await setup({ worldSun: () => [1, 0, 0] });
+    s.system.tick(16);
+    const root = s.fakes.get(s.planet)!;
+    close(root.worldSun!.sun, [1, 0, 0], 1e-9);
+    // The planet's view moves its anchor as the visitor goes: the world's sun in the planet's frame does not change.
+    root.anchor = anchorTransform(25000, 40, -70, 0);
+    s.system.tick(16);
+    close(root.worldSun!.sun, [1, 0, 0], 1e-9);
+    s.engine.dispose();
+  });
+
+  it('gives no planet a world sun in a world that sets none, and leaves the system’s sky as it was', async () => {
+    const s = await setup();
+    await s.system.addPlanet(s.moon, MOON_URL, s.moonNode);
+    s.system.tick(16);
+    const root = s.fakes.get(s.planet)!;
+    const moon = s.fakes.get(s.moon)!;
+    expect(root.worldSun ?? null).toBeNull();
+    expect(moon.worldSun ?? null).toBeNull();
+    expect((moon.systemSky as { stars: { starSeed: number } }).stars.starSeed).toBe(25000);
+    expect(root.systemSky ?? null).toBeNull();
+    s.engine.dispose();
+  });
+
+  it('hands each planet’s view the world’s clock to read', async () => {
+    const clock = { timeS: 86_400, rate: 1000 };
+    const s = await setup({ worldClock: () => clock });
+    await s.system.addPlanet(s.moon, MOON_URL, s.moonNode);
+    for (const p of [s.planet, s.moon]) expect(s.fakes.get(p)!.opts.worldClock?.()).toBe(clock);
     s.engine.dispose();
   });
 });

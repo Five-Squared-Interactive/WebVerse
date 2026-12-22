@@ -43,6 +43,7 @@ import { NOISE_GLSL, NOISE_WGSL } from './cloudNoiseSource';
 import { SKY_VIEW_BEARINGS, SKY_VIEW_HEIGHT, SKY_VIEW_WIDTH, skyViewFrame } from './skyView';
 import { materialArrivals } from './materialArrivals';
 import { isAway, takePlugin } from './awayMaterials';
+import { atEachBind, drawOrigin } from '../drawOrigin';
 
 /** The air's own numbers, which the sums take. */
 const AIR_UNIFORMS = ['radius', 'top', 'rayleighHeight', 'mieHeight', 'rayleigh', 'mie', 'steps', 'lightSteps'] as const;
@@ -697,9 +698,8 @@ function setAir(m: AirInputs, a: Atmosphere, opts: { steps: number; lightSteps: 
   m.setFloat('lightSteps', Math.min(opts.lightSteps, MAX_LIGHT_STEPS));
 }
 
+/** The sun and the eye's frame for the sky's picture. The eye and the centre themselves are handed over apart (`placesFor`). */
 function setFrame(m: AirInputs, eye: Vector3, centre: Vector3, sun: Vector3, a: Atmosphere): void {
-  m.setVector3('eye', eye);
-  m.setVector3('centre', centre);
   m.setVector3('sunDirection', sun);
   const o = eye.subtract(centre);
   const v = skyViewFrame(a, [o.x, o.y, o.z], [sun.x, sun.y, sun.z]);
@@ -708,6 +708,26 @@ function setFrame(m: AirInputs, eye: Vector3, centre: Vector3, sun: Vector3, a: 
   m.setVector3('viewSide', new Vector3(...v.side));
   m.setFloat('viewHorizon', v.horizon);
   m.setFloat('viewBelow', v.below);
+}
+
+/** Where the eye and the planet's centre are in the scene, for a shader that is handed them as it draws. */
+interface Places {
+  eye: Vector3;
+  centre: Vector3;
+}
+
+/**
+ * The eye and the centre a sphere of the air is drawn with, handed to its shader each time it is drawn, counted from
+ * where the scene is drawn about: the sphere's own points reach the shader counted from there. The subtraction is
+ * made here in doubles; the shader's own `eye - centre` is then between two small numbers.
+ */
+function placesFor(material: ShaderMaterial, scene: Scene): Places {
+  const places: Places = { eye: new Vector3(), centre: new Vector3() };
+  atEachBind(material, scene, (inputs, origin) => {
+    inputs.setFloat3('eye', places.eye.x - origin.x, places.eye.y - origin.y, places.eye.z - origin.z);
+    inputs.setFloat3('centre', places.centre.x - origin.x, places.centre.y - origin.y, places.centre.z - origin.z);
+  });
+  return places;
 }
 
 /**
@@ -757,6 +777,7 @@ export function createAtmosphere(scene: Scene, a: Atmosphere, opts: { engineKind
   material.setFloat('time', 0);
   material.setFloat('airStrength', 1);
   mesh.material = material;
+  const places = placesFor(material, scene);
   return {
     update(eye, centre, sun, sky) {
       if (sky) {
@@ -773,8 +794,15 @@ export function createAtmosphere(scene: Scene, a: Atmosphere, opts: { engineKind
       // still uses the air's own height, so what it draws is the same.
       mesh.scaling.setAll(Math.max(1, (Vector3.Distance(eye, centre) * SKY_ENCLOSES) / (a.radius + a.top)));
       const s = sun.normalizeToNew();
+      places.eye.copyFrom(eye);
+      places.centre.copyFrom(centre);
       setFrame(material, eye, centre, s, a);
-      if (picture) setFrame(picture, eye, centre, s, a);
+      if (picture) {
+        setFrame(picture, eye, centre, s, a);
+        // The picture is of the sky about the eye, drawn by no camera: only the eye's offset from the centre goes into it.
+        picture.setVector3('eye', Vector3.Zero());
+        picture.setVector3('centre', centre.subtract(eye));
+      }
     },
     isReady: () => material.isReady(mesh) && (!picture || picture.isReady()),
     dispose() {
@@ -811,6 +839,7 @@ export function createAirShell(scene: Scene, a: Atmosphere, opts: { engineKind?:
   material.setFloat('airStrength', 1);
   material.setFloat('groundHaze', 1);
   mesh.material = material;
+  const places = placesFor(material, scene);
   return {
     update(eye, drawnCentre, scale, sun, strength = 1, haze = 1) {
       mesh.position.copyFrom(drawnCentre);
@@ -820,6 +849,8 @@ export function createAirShell(scene: Scene, a: Atmosphere, opts: { engineKind?:
       // which drawing smaller about a point does not turn.
       const k = scale > 0 ? scale : 1;
       const centre = eye.subtract(eye.subtract(drawnCentre).scale(1 / k));
+      places.eye.copyFrom(eye);
+      places.centre.copyFrom(centre);
       setFrame(material, eye, centre, sun.normalizeToNew(), a);
       material.setFloat('airStrength', strength);
       material.setFloat('groundHaze', haze);
@@ -1178,12 +1209,14 @@ class AirVeilPlugin extends MaterialPluginBase {
     };
   }
 
-  override bindForSubMesh(ubo: UniformBuffer): void {
+  override bindForSubMesh(ubo: UniformBuffer, scene: Scene): void {
     const v = this.frame.current;
     const t = this.frame.terms;
     if (!this._isEnabled || !v || !t) return;
-    ubo.updateFloat3('airVeilEye', v.eye.x, v.eye.y, v.eye.z);
-    ubo.updateFloat3('airVeilCentre', v.centre.x, v.centre.y, v.centre.z);
+    // Counted from where the scene is drawn about, as the point drawn is.
+    const origin = drawOrigin(scene);
+    ubo.updateFloat3('airVeilEye', v.eye.x - origin.x, v.eye.y - origin.y, v.eye.z - origin.z);
+    ubo.updateFloat3('airVeilCentre', v.centre.x - origin.x, v.centre.y - origin.y, v.centre.z - origin.z);
     ubo.updateMatrix('airVeilToPlanet', v.toPlanet);
     ubo.updateFloat3('airVeilSun', t.sun[0], t.sun[1], t.sun[2]);
     ubo.updateFloat('airVeilRadius', v.fog.radius);

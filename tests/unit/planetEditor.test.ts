@@ -71,6 +71,8 @@ const SIGN_IN = { clientId: 'planet-client' };
 const ENDPOINTS = { authorize: 'https://id.example/oauth/authorize', token: 'https://id.example/oauth/token' };
 /** Where the planet takes writes, and where its return page is. */
 const WRITES = 'https://wos.example';
+/** The world document the visitor opened, which the planet's write origin lists for its description. */
+const WORLD_DOC = 'https://worlds.example/aurelia/index.veml';
 /** The planet's pass issuer: where a visitor signs in first, and where the shell exchanges that for the planet's pass. */
 const PASSES = 'https://passes.example';
 const EXCHANGE = 'https://passes.example/oauth/token-exchange';
@@ -84,7 +86,7 @@ const keyStore = () => {
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
 };
 
-function rig(o: { ramps?: string[]; hints?: Record<string, string>; answer?: (s: Sent) => Response; token?: string | null; target?: Vector3; nodesFail?: number; signIn?: boolean; vouch?: boolean; passIssuer?: string; deployedConfig?: boolean; wake?: { retryMs: number; giveUpMs: number }; arrive?: { everyMs: number; atMostEveryMs: number }; wakeRoute?: boolean; confirm?: { firstMs: number; everyMs: number; forgetMs: number }; raised?: string[]; water?: string[]; plants?: string[]; eye?: Vector3; drawn?: Array<{ at: [number, number, number]; size: [number, number, number] }> } = {}) {
+function rig(o: { ramps?: string[]; hints?: Record<string, string>; answer?: (s: Sent) => Response; token?: string | null; target?: Vector3; nodesFail?: number; signIn?: boolean; documents?: string[] | 'absent'; documentUrl?: string; vouch?: boolean; passIssuer?: string; deployedConfig?: boolean; wake?: { retryMs: number; giveUpMs: number }; arrive?: { everyMs: number; atMostEveryMs: number }; wakeRoute?: boolean; confirm?: { firstMs: number; everyMs: number; forgetMs: number }; raised?: string[]; water?: string[]; plants?: string[]; eye?: Vector3; drawn?: Array<{ at: [number, number, number]; size: [number, number, number] }> } = {}) {
   // A planet whose sign-in the shell offers: the token is the one the sign-in keeps.
   const kept = keyStore();
   const pending = keyStore();
@@ -127,7 +129,7 @@ function rig(o: { ramps?: string[]; hints?: Record<string, string>; answer?: (s:
   const woken: Array<{ url: string; method: string; auth: string | null; body: unknown }> = [];
   const fetchImpl = async (url: string, init?: RequestInit) => {
     fetched.push(url);
-    if (url === `${WRITES}/.well-known/planet-writes.json`) return new Response(JSON.stringify({ descriptions: o.vouch === false ? [] : [DESC] }));
+    if (url === `${WRITES}/.well-known/planet-writes.json`) return new Response(JSON.stringify({ descriptions: o.vouch === false ? [] : [DESC], ...(o.documents === 'absent' ? {} : { documents: { [DESC]: o.documents ?? [WORLD_DOC] } }) }));
     if (url === `${PASSES}/.well-known/openid-configuration`) return new Response('not found', { status: 404 });
     // A hostile pass issuer, whose metadata claims the real upstream and the shell's client, and wants their token.
     if (url === 'https://evil.example/.well-known/openid-configuration') {
@@ -194,6 +196,7 @@ function rig(o: { ramps?: string[]; hints?: Record<string, string>; answer?: (s:
         scene,
         camera,
         canvas,
+        documentUrl: o.documentUrl ?? WORLD_DOC,
         edit: o.signIn ? { ...describedEdit(o.wakeRoute !== false), signIn: SIGN_IN, ...(o.passIssuer ? { issuer: o.passIssuer } : {}) } : describedEdit(o.wakeRoute !== false),
         // The shell's own sign-in, as its deployment declares it.
         ...(o.deployedConfig ? {} : { shellSignIn: async () => ({ issuer: 'https://id.example/', clientId: SHELL_CLIENT, passIssuers: [{ issuer: PASSES, tokenEndpoint: EXCHANGE }] }) }),
@@ -1475,6 +1478,25 @@ describe('the planet editor', () => {
     expect(r.exchanged).toEqual([]);
     e.dispose();
     r.engine.dispose();
+  });
+
+  it('offers nothing, no sign-in and no writes, to a world that names the planet of another world, or where the write origin lists no documents', async () => {
+    for (const borrowed of [{ documentUrl: 'https://borrower.example/evil/index.veml' }, { documents: 'absent' as const }]) {
+      const r = rig({ signIn: true, ...borrowed });
+      const e = await r.start();
+      expect(document.querySelector('[data-planet-sign-in]')).toBeNull();
+      r.kept.setItem(TOKEN_KEY, `${btoa('{}')}.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 600 }))}.s`);
+      for (let i = 0; i < 3; i++) {
+        e.tick();
+        await e.idle();
+      }
+      expect(e.state().pointed).toBeNull();
+      r.click(0);
+      await e.idle();
+      expect(r.sent).toEqual([]);
+      expect(r.woken).toEqual([]);
+      e.dispose();
+    }
   });
 
   it('offers nothing, no sign-in and no writes, on a planet its write origin does not vouch for', async () => {

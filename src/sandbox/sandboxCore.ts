@@ -46,7 +46,8 @@ import {
 export type QuickJSModuleLike = Pick<QuickJSWASMModule, 'newRuntime'>;
 import { CALLBACK_REGISTRY_BOOTSTRAP } from './callbackRegistry';
 import { WORLD_API_PRELUDE } from './worldApiPrelude';
-import { createGroupRule } from '../capabilities/capabilityGroups';
+import { createGroupRule } from '../capabilities/capabilityRule';
+import { createWorldSky } from '../scene/worldSky';
 import type {
   Sandbox,
   SandboxOptions,
@@ -62,7 +63,30 @@ import type {
   PhysicalPropertiesSpec,
   SkyOptionsSpec,
   EnvironmentMapOptionsSpec,
+  WorldosScriptHost,
 } from './sandboxTypes';
+import type { WorldFiles } from '../files/worldFilesChunk';
+import { MAX_NAME_LENGTH, MAX_OPEN_BYTES, MAX_SAVE_BYTES } from '../files/fileRules';
+import { createModelNodes } from '../scene/modelNodes';
+import { createLightReach } from '../scene/lightReach';
+import { createGridSurfaces, GRID_LIMITS } from '../scene/gridSurface';
+import { COPY_FLOATS, COPY_FLOATS_WIDE, COPY_LIMITS, createModelCopies } from '../scene/modelCopies';
+import { createModelHoles } from '../scene/modelHole';
+
+/** A plugin, a verb or a topic, as `WorldServer.*` takes one: never anything that could be part of an address. */
+const WORLDOS_NAME = /^[a-z0-9-]{1,32}$/;
+/** How long a `WorldServer` call waits for the world's store to be read before it is answered nothing. */
+const WORLDOS_WAIT_MS = 15_000;
+/** How many requests wait for the store at once. */
+const WORLDOS_MAX_WAITING = 16;
+/** How many topics one world listens to at once. */
+const WORLDOS_MAX_SUBSCRIPTIONS = 16;
+/** A request body past this many characters of JSON is refused without being sent anywhere. */
+const WORLDOS_MAX_BODY_CHARS = 64 * 1024;
+/** The most entities whose models are awaited at once for what was set on them early; past it, what is set early is refused as before. */
+const MAX_ARRIVING = 1024;
+/** The most tellings a second a subscription may ask for. */
+const WORLDOS_MAX_RATE = 30;
 
 /** The shared `webverse:ls:` namespace for `LocalStorage` (deny-by-default). */
 const LOCAL_STORAGE_PREFIX = 'webverse:ls:';
@@ -208,6 +232,43 @@ export const MAX_DISPOSE_DRAIN_PASSES = 1000;
  */
 export const MAX_DEFERRED_QUEUE = 4096;
 
+/**
+ * The most frame callbacks (`Time.OnFrame`) one document may have running. A
+ * world needs a handful; past this a new one is refused with `null`, so a
+ * script adding one per frame by mistake cannot grow the per-frame work without
+ * bound.
+ */
+export const MAX_FRAME_CALLBACKS = 64;
+
+/**
+ * How much of a world's script trouble the host is told for the page's
+ * console (`warn`). A callback that fails is said at most `errors` times in
+ * any `windowMs`, then one line says the rest are held back: a script that
+ * throws every frame cannot fill a console. A frame callback stopped for good
+ * is said apart from those, so they never crowd it out, at most `stopped`
+ * times in a visit.
+ */
+export const SCRIPT_WARNING_LIMITS = { errors: 10, windowMs: 10_000, stopped: 32 } as const;
+
+/**
+ * The most file calls (a save, an open, a capture) one document may have waiting for an answer. Past it a call is
+ * refused before any of its data is copied out of the sandbox, so a script calling in a loop cannot make the host hold
+ * a copy for every call.
+ */
+export const MAX_FILE_CALLS_WAITING = 4;
+
+/** The deadline a callback release gets when the host releases after the deadline in force has run out. */
+const RELEASE_BUDGET_MS = 5;
+
+/** The longest step a frame callback is given, in seconds (script interface §2.1). */
+const MAX_FRAME_STEP_S = 1;
+
+interface FrameRecord {
+  cbId: number;
+  /** Frame time since this callback last ran, in milliseconds. */
+  owedMs: number;
+}
+
 type TimerKind = 'timeout' | 'interval';
 interface TimerRecord {
   cbId: number;
@@ -272,6 +333,12 @@ export function createSandboxFromModule(
   // Host-side timer + deferred state (the sandbox holds NO host globals; time
   // is driven from here).
   const timers = new Map<number, TimerRecord>();
+  // Frame callbacks, id → the callback and the time owed to it since it last ran, in the order added (a Map keeps
+  // insertion order). Empty for a world that never asks, and then the tick does no work for them.
+  const frameCallbacks = new Map<number, FrameRecord>();
+  let nextFrameId = 1;
+  // The callback that ran out of the frame's budget last frame, if any: it goes first on the next.
+  let frameResumeAt: number | undefined;
   const deferred: DeferredRecord[] = [];
   let deferredDropWarned = false;
   // Raw CODE-STRING dispatches queued OFF-TICK (the corpus's
@@ -286,9 +353,13 @@ export function createSandboxFromModule(
   // JSON.parse so host→sandbox object marshalling is faithful.
   const longLived: QuickJSHandle[] = [];
 
+  // When the deadline in force runs out. Read by `releaseCallback`, which a script reaches through StopInterval,
+  // clearInterval and StopOnFrame while its own deadline is running.
+  let deadlineAt = 0;
   /** Set a FRESH cooperative deadline before a sandbox entry. */
   const armDeadline = (budgetMs: number): void => {
     const deadline = now() + budgetMs;
+    deadlineAt = deadline;
     runtime.setInterruptHandler(() => now() > deadline);
   };
 
@@ -312,11 +383,22 @@ export function createSandboxFromModule(
     r.value.dispose();
   }
 
+  /** Tests only (`releaseForTests`): a function evaluated here, called in place of the registry's release. */
+  function releaseHandleFor(source: string | undefined): QuickJSHandle | undefined {
+    if (typeof source !== 'string') return undefined;
+    const r = context.evalCode(`(${source})`, 'release-for-tests.js');
+    if (r.error) {
+      r.error.dispose();
+      return undefined;
+    }
+    return r.value;
+  }
+
   const jsonHandle = context.getProp(context.global, 'JSON');
   const jsonParseHandle = context.getProp(jsonHandle, 'parse');
   const cbHandle = context.getProp(context.global, '__cb');
   const cbResumeHandle = context.getProp(cbHandle, 'resume');
-  const cbReleaseHandle = context.getProp(cbHandle, 'release');
+  const cbReleaseHandle = releaseHandleFor(options.releaseForTests) ?? context.getProp(cbHandle, 'release');
   longLived.push(jsonHandle, jsonParseHandle, cbHandle, cbResumeHandle, cbReleaseHandle);
 
   /**
@@ -365,10 +447,10 @@ export function createSandboxFromModule(
     if (!isIntrinsic(h)) h.dispose();
   };
 
-  /** Resume an in-sandbox callback by integer id with JSON-encoded args (deadline-guarded). */
-  const resumeCallback = (cbId: number, argsJson: string): ScriptError | null => {
+  /** Resume an in-sandbox callback by integer id with JSON-encoded args (deadline-guarded, `budgetMs` by default the tick's). */
+  const resumeCallback = (cbId: number, argsJson: string, budgetMs: number = tickBudgetMs): ScriptError | null => {
     if (disposed) return null;
-    armDeadline(tickBudgetMs);
+    armDeadline(budgetMs);
     const idHandle = context.newNumber(cbId);
     const argsHandle = context.newString(argsJson);
     const res = context.callFunction(cbResumeHandle, cbHandle, idHandle, argsHandle);
@@ -386,26 +468,60 @@ export function createSandboxFromModule(
   /** Release an in-sandbox callback id (free the stored fn). */
   const releaseCallback = (cbId: number): void => {
     if (disposed) return;
-    // Not user code — a small fixed op; still guard it.
-    armDeadline(tickBudgetMs);
+    // The registry's own small op, which looks up nothing a world can replace. Nothing in the sandbox ever runs with no
+    // deadline: when a running script reaches this (StopInterval, clearInterval, StopOnFrame), the deadline in force
+    // stays in force, and it is not renewed, since renewing it on every stop would let a loop of stop-and-add run for
+    // ever. When the host releases after that deadline has run out (a timeout that fired, a runaway dropped), the
+    // release gets a short one of its own, and the spent one is put back afterwards.
+    const outer = deadlineAt;
+    if (now() >= outer) armDeadline(RELEASE_BUDGET_MS);
     const idHandle = context.newNumber(cbId);
     const res = context.callFunction(cbReleaseHandle, cbHandle, idHandle);
     idHandle.dispose();
     if (res.error) res.error.dispose();
     else res.value.dispose();
+    if (deadlineAt !== outer) {
+      deadlineAt = outer;
+      runtime.setInterruptHandler(() => now() > outer);
+    }
   };
 
-  /** Report a resumed-callback error to the log (the world stays live). */
-  const reportCallbackError = (error: ScriptError | null): void => {
+  // What the host has been told for the console: the failed callbacks in the window now open, and the frame
+  // callbacks stopped for good.
+  let errorsSaid = 0;
+  let errorsFrom = -Infinity;
+  let stoppedSaid = 0;
+  /**
+   * Report a resumed-callback error (the world stays live): to the log, and, unless `quiet`, to the host for the
+   * console, within SCRIPT_WARNING_LIMITS.
+   */
+  const reportCallbackError = (error: ScriptError | null, quiet = false): void => {
+    if (!error) return;
     // There is no session wiring here; the caller (worldSession) owns the
     // scriptReport. A tick-time error is logged via onLog if present so the
     // test bridge can observe it, and dropped so the frame proceeds.
-    if (error && options.onLog) {
-      options.onLog(`[error] ${error.source}: ${error.message}`);
+    options.onLog?.(`[error] ${error.source}: ${error.message}`);
+    if (quiet || !options.warn) return;
+    const at = now();
+    if (at - errorsFrom >= SCRIPT_WARNING_LIMITS.windowMs) {
+      errorsFrom = at;
+      errorsSaid = 0;
+    }
+    errorsSaid += 1;
+    if (errorsSaid <= SCRIPT_WARNING_LIMITS.errors) options.warn(`[webverse] a world script's callback failed: ${error.source}: ${error.message}`);
+    else if (errorsSaid === SCRIPT_WARNING_LIMITS.errors + 1) {
+      options.warn(`[webverse] more errors from this world's scripts are not shown for ${SCRIPT_WARNING_LIMITS.windowMs / 1000} seconds`);
     }
   };
 
   // --- Expose the host functions. ---
+
+  // Set where the WorldServer bridge is exposed, below; called from tick and dispose.
+  let pumpWorldos: () => void = () => {};
+  let pumpWorldosTold: () => void = () => {};
+  let closeWorldos: () => void = () => {};
+  let closeGridFills: () => void = () => {};
+  let refreshHoles: (atOnce?: boolean) => void = () => {};
 
   // A 4.0 world's capability groups (§9): a call into one this client lacks answers nothing and never reaches the
   // host; one into a group the world did not list goes through and is said once.
@@ -581,10 +697,22 @@ export function createSandboxFromModule(
   // Factory: mint a hollow handle synchronously (returns the id); `onLoaded`
   // (integer __cb id) fires on a SUBSEQUENT tick via deferResume (the id never
   // leaves the sandbox for the callback — the prelude reconstructs the handle).
+  // The entities a script has made whose models have not arrived: what a script sets on one in the meantime that
+  // needs the model (a hole) is kept for it, and this is how it is known that the model is still coming.
+  const arriving = new Set<string>();
   expose('__entityCreate', (spec, cbId, errCbId) => {
     if (!entityApi || !spec || typeof spec !== 'object') return null;
-    const onLoaded =
-      typeof cbId === 'number' && cbId > 0 ? (): void => deferResume(cbId, [], true) : undefined;
+    let made: string | undefined;
+    let landed = false;
+    /** The model arrived, or will not: either way nothing waits for it any longer. */
+    const land = (): void => {
+      landed = true;
+      if (made !== undefined && arriving.delete(made)) refreshHoles(true);
+    };
+    const onLoaded = (): void => {
+      land();
+      if (typeof cbId === 'number' && cbId > 0) deferResume(cbId, [], true);
+    };
     // The ASYNC-failure channel. When the prelude's promise
     // `createAsync` supplies an error cbId, an async mesh-load failure resumes it
     // (with the message) so the promise REJECTS catchably. Absent (the sync path) →
@@ -592,9 +720,14 @@ export function createSandboxFromModule(
     // behavior, which existing world scripts rely on.
     const onError =
       typeof errCbId === 'number' && errCbId > 0
-        ? (message: string): void => deferResume(errCbId, [String(message ?? 'entity load failed')], true)
+        ? (message: string): void => {
+            land();
+            deferResume(errCbId, [String(message ?? 'entity load failed')], true);
+          }
         : undefined;
-    return entityApi.createEntity(spec as unknown as CreateEntitySpec, onLoaded, onError);
+    made = entityApi.createEntity(spec as unknown as CreateEntitySpec, onLoaded, onError) ?? undefined;
+    if (made !== undefined && !landed && !entityApi.entityModel?.(made) && arriving.size < MAX_ARRIVING) arriving.add(made);
+    return made ?? null;
   });
   expose('__entityGet', (id) => entityApi?.get(String(id)) ?? null);
   expose('__entityGetByTag', (tag) => entityApi?.getByTag(String(tag)) ?? null);
@@ -634,6 +767,38 @@ export function createSandboxFromModule(
   expose('__cameraSetPosition', (pos, local) => entityApi?.cameraSetPosition(asVec3(pos), asBool(local)) ?? false);
   expose('__cameraGetRotation', (local) => entityApi?.cameraGetRotation(asBool(local)) ?? null);
   expose('__cameraSetRotation', (rot, local) => entityApi?.cameraSetRotation(asQuat(rot), asBool(local)) ?? false);
+  expose('__cameraGetFieldOfView', () => entityApi?.cameraGetFieldOfView?.() ?? null);
+  // The world's own cameras: plain data in, plain data out, keyed by the camera's id. The host decides every rule.
+  expose('__worldCameraCreate', (options) => entityApi?.worldCameraCreate?.(options ?? null) ?? null);
+  // Lines, points and labels: plain data in, an id or a boolean out. The host decides every rule.
+  let marksUndeclaredSaid = false;
+  expose('__markCreate', (kind, markOptions) => {
+    const id = typeof kind === 'string' ? entityApi?.markCreate?.(kind, markOptions ?? null) : null;
+    if (id === undefined && !marksUndeclaredSaid) {
+      marksUndeclaredSaid = true;
+      options.onLog?.('[webverse] marks: this document does not declare <profile>marks</profile>, so Marks.Create* answers null');
+    }
+    return id ?? null;
+  });
+  expose('__markCall', (id, method, args) =>
+    typeof id === 'string' && typeof method === 'string' ? (entityApi?.markCall?.(id, method, Array.isArray(args) ? args : []) ?? false) : false,
+  );
+  expose('__worldCameraAll', () => entityApi?.worldCameraAll?.() ?? []);
+  expose('__worldCameraCall', (id, method, args) =>
+    typeof id === 'string' && typeof method === 'string'
+      ? (entityApi?.worldCameraCall?.(id, method, Array.isArray(args) ? args : []) ?? (method.startsWith('get') ? null : false))
+      : false,
+  );
+  expose('__htmlPostMessage', (id, data) => (typeof id === 'string' ? (entityApi?.htmlPostMessage?.(id, data ?? null) ?? false) : false));
+  expose('__htmlCreate', (options) => entityApi?.htmlCreate?.(options ?? null) ?? null);
+  expose('__htmlSetScreen', (id, rect) => (typeof id === 'string' ? (entityApi?.htmlSetScreen?.(id, rect ?? null) ?? false) : false));
+  expose('__htmlGetScreen', (id) => (typeof id === 'string' ? (entityApi?.htmlGetScreen?.(id) ?? null) : null));
+  // The visitor's next press over a page: the script is answered when the host has taken one, or the ask has ended.
+  expose('__htmlTakePress', (id, cbId) => {
+    if (typeof id !== 'string' || typeof cbId !== 'number' || cbId <= 0) return false;
+    return entityApi?.htmlTakeNextPress?.(id, (at) => deferResume(cbId, [at], true)) ?? false;
+  });
+  expose('__htmlLeavePress', (id) => (typeof id === 'string' ? (entityApi?.htmlLeaveNextPress?.(id) ?? false) : false));
 
   // The GROWTH-TIER bridges. Environment.* is WORLD-LEVEL (no entity
   // id — keyed to the active world's environment, like __worldGetQueryParam);
@@ -645,14 +810,64 @@ export function createSandboxFromModule(
   expose('__environmentSetEnvironmentMap', (src, options) =>
     entityApi?.environmentSetEnvironmentMap(String(src), asEnvironmentMapOptions(options)) ?? false,
   );
-  expose('__lightSetType', (id, type) => entityApi?.lightSetType(String(id), String(type)) ?? false);
+  // A light limited to chosen entities: ids cross, and the scene says only which node is an entity's. Its clock
+  // is the frames' own time, so it reads the scene again as often in a test as on a screen.
+  let reachMs = 0;
+  const lightReach = createLightReach((id) => entityApi?.entityModel?.(id) ?? null, () => reachMs);
+  // A hole in what an entity draws (script interface §2.8): a box in the entity's own frame, a few plain numbers.
+  const holes = createModelHoles((id) => entityApi?.entityModel?.(id) ?? null, (message) => options.warn?.(message), undefined, undefined, (id) => arriving.has(id));
+  refreshHoles = (atOnce): void => holes.refresh(atOnce);
+  expose('__entitySetHole', (id, center, rotation, halfX, halfY, depth, shape) => typeof id === 'string' && holes.set(id, center, rotation, halfX, halfY, depth, shape));
+  expose('__entityClearHole', (id) => typeof id === 'string' && holes.clear(id));
+  expose('__lightSetLit', (id, ids) => lightReach.set(String(id), ids));
+  expose('__lightGetLit', (id) => lightReach.get(String(id)));
+  expose('__lightSetType', (id, type) => {
+    const changed = entityApi?.lightSetType(String(id), String(type)) ?? false;
+    // A light whose kind changed is a new light: its limit is put on it before it is drawn.
+    lightReach.refresh(true);
+    return changed;
+  });
   expose('__lightSetProperties', (id, props) => entityApi?.lightSetProperties(String(id), asLightProps(props)) ?? false);
   expose('__entitySetInteractionState', (id, state) => entityApi?.entitySetInteractionState(String(id), String(state)) ?? false);
   expose('__entityGetInteractionState', (id) => entityApi?.entityGetInteractionState(String(id)) ?? null);
   expose('__entityGetSolid', (id) => entityApi?.entityGetSolid(String(id)) ?? null);
   expose('__entitySetSolid', (id, solid) => (typeof solid === 'boolean' ? (entityApi?.entitySetSolid(String(id), solid) ?? false) : false));
+  // The world's sun and clock (script interface §2.2) are kept here, with the scripts that set them, so a world
+  // without scripts carries none of it; whoever draws the world's planets is handed them to read. Numbers only.
+  const finite = (v: SerializableValue): v is number => typeof v === 'number' && Number.isFinite(v);
+  const worldSky = createWorldSky();
+  options.onWorldSky?.(worldSky);
+  expose('__environmentSetSun', (d) => {
+    if (d === null) return worldSky.setSun(null);
+    const { x = null, y = null, z = null } = (typeof d === 'object' ? d : {}) as Record<string, SerializableValue>;
+    return finite(x) && finite(y) && finite(z) ? worldSky.setSun({ x, y, z }) : false;
+  });
+  expose('__environmentGetSun', () => {
+    const s = worldSky.sun();
+    return s ? { x: s[0], y: s[1], z: s[2] } : null;
+  });
+  expose('__timeSetWorldClock', (time, rate) => {
+    if (time === null) return worldSky.setClock(null);
+    return finite(time) && finite(rate) ? worldSky.setClock(time, rate) : false;
+  });
+  expose('__timeGetWorldClock', () => {
+    const c = worldSky.clock();
+    return c ? { time: c.timeS, rate: c.rate } : null;
+  });
+  expose('__entitySetSunlight', (id, share) => (finite(share) ? (entityApi?.entitySetSunlight?.(String(id), Math.min(1, Math.max(0, share))) ?? false) : false));
+  expose('__entityGetSunlight', (id) => entityApi?.entityGetSunlight?.(String(id)) ?? null);
   const soundName = (name: SerializableValue): string | null => (typeof name === 'string' ? name : null);
   const soundVolume = (v: SerializableValue): number => (typeof v === 'number' && Number.isFinite(v) ? v : 1);
+  // The nodes of an entity's model: a name and plain numbers cross. The scene says which node is the entity's
+  // and which are other entities'; what a name may reach, and what it may be set to, is decided in modelNodes.
+  const modelNodes = createModelNodes((id) => entityApi?.entityModel?.(id) ?? null);
+  expose('__entityGetNodeNames', (id) => modelNodes.names(String(id)));
+  expose('__entityGetNodeTransform', (id, name) => modelNodes.get(String(id), name) as SerializableValue);
+  expose('__entitySetNodeTransform', (id, name, position, rotation) => modelNodes.set(String(id), name, position, rotation));
+  expose('__entityGetNodeVisible', (id, name) => modelNodes.visible(String(id), name));
+  expose('__entitySetNodeVisible', (id, name, on) => modelNodes.show(String(id), name, on));
+  expose('__entityGetNodeEmissive', (id, name) => modelNodes.emissive(String(id), name) as SerializableValue);
+  expose('__entitySetNodeEmissive', (id, name, color, strength) => modelNodes.setEmissive(String(id), name, color, strength));
   expose('__entityGetSoundNames', (id) => entityApi?.entityGetSoundNames(String(id)) ?? []);
   expose('__entityPlaySound', (id, name) => entityApi?.entityPlaySound(String(id), soundName(name)) ?? false);
   expose('__entityStopSound', (id, name) => entityApi?.entityStopSound(String(id), soundName(name)) ?? false);
@@ -683,6 +898,9 @@ export function createSandboxFromModule(
   expose('__inputGetKeyValue', (key) => entityApi?.inputGetKeyValue(String(key)) ?? false);
   expose('__inputGetPointerRaycast', () => (entityApi?.inputGetPointerRaycast() ?? null) as SerializableValue);
   expose('__inputIsVR', () => entityApi?.inputIsVR() ?? false);
+  expose('__inputGetGamepad', (index) =>
+    (typeof index === 'number' ? (entityApi?.inputGetGamepad?.(index) ?? null) : null) as SerializableValue,
+  );
 
   // The CAMERA & RIG FOLLOWER bridges (the third-person camera
   // chain). Babylon-free; the follow TARGET crosses as an entity id STRING
@@ -721,6 +939,316 @@ export function createSandboxFromModule(
     (entityApi?.characterGetPhysicalProperties(String(id)) ?? null) as SerializableValue,
   );
 
+  // Files and pictures (script interface §9). Every call answers later, through a one-shot callback id, since a
+  // dialog is the visitor's to close. The file code is fetched on the first call. Text and ids cross as the other
+  // bridges' values do; bytes cross as an ArrayBuffer, read from and made in the sandbox's own memory, never as JSON.
+  const filesHost = options.files;
+  let filesLoading: Promise<WorldFiles | undefined> | undefined;
+  let fileCallsWaiting = 0;
+  // A tool of the document's pressed in the shell's bar is a press too: the visitor's own, and meant for the world.
+  let toolPress: { id: string; at: number } | null = null;
+  let toolPresses = 0;
+  const worldFiles = (): Promise<WorldFiles | undefined> | undefined => {
+    if (!filesHost || disposed) return undefined;
+    filesLoading ??= (filesHost.load ?? (() => import('../files/worldFilesChunk')))()
+      .then((m) =>
+        m.createWorldFiles({
+          press: () => {
+            const press = filesHost.press();
+            return toolPress && (!press || toolPress.at > press.at) ? toolPress : press;
+          },
+          ...(filesHost.noPress ? { noPress: filesHost.noPress } : {}),
+          root: filesHost.root,
+          presenting: filesHost.presenting,
+          warn: filesHost.warn,
+          ...(filesHost.refused ? { refused: filesHost.refused } : {}),
+          ...(filesHost.unsaved ? { unsaved: filesHost.unsaved } : {}),
+          ...(filesHost.host ? { host: filesHost.host } : {}),
+          now,
+        }),
+      )
+      .catch((err: unknown) => {
+        filesHost.warn(`[webverse] files: the file code failed to load, so this world's file calls answer nothing (${err instanceof Error ? err.message : String(err)})`);
+        return undefined;
+      });
+    return filesLoading;
+  };
+  /**
+   * Starts one file call: true when it will answer through `cbId`, false when it is refused here and now (no files
+   * in this shell, too many waiting, or no callback to answer through).
+   */
+  const fileCall = <T extends SerializableValue>(cbId: SerializableValue, refused: T, run: (files: WorldFiles) => Promise<T>): boolean => {
+    if (typeof cbId !== 'number' || cbId <= 0) return false;
+    if (fileCallsWaiting >= MAX_FILE_CALLS_WAITING) {
+      const why = `${MAX_FILE_CALLS_WAITING} of this world’s file calls are still waiting`;
+      filesHost?.warn(`[webverse] veml:9:file-refused: a file call was refused: ${why}`);
+      filesHost?.refused?.('a file call', why);
+      return false;
+    }
+    const loading = worldFiles();
+    if (!loading) return false;
+    fileCallsWaiting += 1;
+    void loading
+      .then((files) => (files ? run(files) : refused))
+      .catch((err: unknown) => {
+        filesHost?.warn(`[webverse] files: a file call failed on the way: ${err instanceof Error ? err.message : String(err)}`);
+        return refused;
+      })
+      .then((answer) => {
+        fileCallsWaiting -= 1;
+        deferResume(cbId, [answer], true);
+      });
+    return true;
+  };
+  /** A host function handed its arguments as they are in the sandbox, not as copies, and answering in kind. */
+  const exposeRaw = (name: string, fn: (args: QuickJSHandle[]) => QuickJSHandle): void => {
+    const fnHandle = context.newFunction(name, (...argHandles: QuickJSHandle[]) => {
+      const refused = groupRule?.(name, []);
+      if (refused) return marshalIn(refused.answer);
+      try {
+        return fn(argHandles);
+      } catch (err) {
+        return { error: context.newError(err instanceof Error ? err.message : String(err)) };
+      }
+    });
+    context.setProp(context.global, name, fnHandle);
+    fnHandle.dispose();
+  };
+  const dumped = (h: QuickJSHandle | undefined): SerializableValue => {
+    if (!h) return null;
+    try {
+      return toHostSafe(context.dump(h), new WeakSet()) ?? null;
+    } catch {
+      return null;
+    }
+  };
+  expose('__fileLimits', () => (filesHost ? { saveBytes: MAX_SAVE_BYTES, openBytes: MAX_OPEN_BYTES, nameLength: MAX_NAME_LENGTH } : null));
+  expose('__fileSaveText', (name, text, type, cbId) => fileCall(cbId, false, (files) => files.save(name, typeof text === 'string' ? text : null, type)));
+  expose('__fileSavePicture', (name, id, cbId) => fileCall(cbId, false, (files) => files.save(name, typeof id === 'string' ? { picture: id } : null, null)));
+  exposeRaw('__fileSaveBytes', ([nameH, dataH, typeH, cbH]) => {
+    // Refused before the copy when it could not be answered or is past the bound: the copy is the cost.
+    if (!filesHost || fileCallsWaiting >= MAX_FILE_CALLS_WAITING || !dataH) return context.false;
+    let bytes: Uint8Array | null = null;
+    try {
+      const view = context.getArrayBuffer(dataH);
+      // One byte past the bound is enough to be refused for size; the rest is not copied.
+      bytes = view.value.slice(0, MAX_SAVE_BYTES + 1);
+      view.dispose();
+    } catch {
+      bytes = null;
+    }
+    const name = dumped(nameH);
+    const type = dumped(typeH);
+    return fileCall(dumped(cbH), false, (files) => files.save(name, bytes, type)) ? context.true : context.false;
+  });
+  // A picked file's contents wait here, by a number, for the script's side to take them once: text as a string,
+  // bytes as an ArrayBuffer.
+  const picked = new Map<number, string | Uint8Array>();
+  let nextPicked = 1;
+  expose('__fileOpen', (types, as, cbId) =>
+    fileCall<SerializableValue>(cbId, null, async (files) => {
+      const file = await files.open(types, as);
+      if (!file || disposed) return null;
+      const token = nextPicked++;
+      picked.set(token, file.text ?? file.bytes ?? '');
+      return { name: file.name, type: file.type, size: file.size, text: file.text !== undefined, token };
+    }),
+  );
+  exposeRaw('__fileTake', ([tokenH]) => {
+    const token = dumped(tokenH);
+    const contents = typeof token === 'number' ? picked.get(token) : undefined;
+    if (typeof token === 'number') picked.delete(token);
+    if (contents === undefined) return context.null;
+    if (typeof contents === 'string') return context.newString(contents);
+    return context.newArrayBuffer(contents.buffer.slice(contents.byteOffset, contents.byteOffset + contents.byteLength) as ArrayBuffer);
+  });
+  // A grid a script fills (script interface §2.6). Its arrays cross as their own bytes, read where they lie in the
+  // sandbox's memory and copied once: as lists of numbers, a grid of a quarter of a million points would cost a
+  // frame's whole time to carry. The scene makes the entity; what is drawn under it is decided in gridSurface.
+  const grids = createGridSurfaces(
+    (id) => entityApi?.entityModel?.(id) ?? null,
+    (message) => options.warn?.(message),
+    undefined,
+    // A detail's picture is the scene's to fetch, under the world's rules; here it is only named.
+    (file) => (entityApi?.imageTexture?.(file) ?? null) as ReturnType<Parameters<typeof createGridSurfaces>[3] & object>,
+  );
+  /**
+   * Hands `use` the bytes of a script's Float32Array, given as its buffer, where in the buffer it starts and how
+   * many numbers it holds; null for anything else. The bytes are the sandbox's own and are good only inside `use`.
+   */
+  const withFloats = <T>(bufferH: QuickJSHandle | undefined, offsetH: QuickJSHandle | undefined, countH: QuickJSHandle | undefined, use: (bytes: Uint8Array | null) => T, each = 4): T => {
+    const offset = dumped(offsetH);
+    const count = dumped(countH);
+    const whole = (v: SerializableValue): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+    let held: ReturnType<QuickJSContext['getArrayBuffer']> | undefined;
+    try {
+      if (bufferH && whole(offset) && whole(count)) held = context.getArrayBuffer(bufferH);
+    } catch {
+      held = undefined;
+    }
+    try {
+      const all = held?.value;
+      return use(all && whole(offset) && whole(count) && offset + count * each <= all.byteLength ? all.subarray(offset, offset + count * each) : null);
+    } finally {
+      held?.dispose();
+    }
+  };
+  exposeRaw('__gridCreate', ([specH, cbH, placesH, placesAtH, placesNH, shadeGivenH, shadeH, shadeAtH, shadeNH]) => {
+    const api = entityApi;
+    if (!api) return context.null;
+    const spec = dumped(specH);
+    const cbId = dumped(cbH);
+    const onLoaded = typeof cbId === 'number' && cbId > 0 ? (): void => deferResume(cbId, [], true) : undefined;
+    const id = withFloats(placesH, placesAtH, placesNH, (places) =>
+      withFloats(shadeH, shadeAtH, shadeNH, (shade) =>
+        // The entity is a plain carrier: the scene knows nothing of grids, and so never counts one as solid.
+        grids.create(spec, places, dumped(shadeGivenH) === true ? shade : undefined, () =>
+          api.createEntity({ ...(spec as object), kind: 'container' } as unknown as CreateEntitySpec, onLoaded),
+        ),
+      ),
+    );
+    return id === null ? context.null : context.newString(id);
+  });
+  // A grid filled from the world's own server: the script names a plugin and its data, the store's client reads
+  // the bytes, and they go from there into the grid. They never enter the sandbox; the script hears true or false.
+  // The last write of a grid's positions, or of its shades, is the one that stands: a fill still being read when
+  // a later write is taken is told to stop, and writes nothing whenever its data arrives.
+  const gridFills = new Map<string, AbortController>();
+  let gridFillsUnanswered = 0;
+  /** What a fill writes: a grid's places, shades, second numbers or shade map, or a model's copies. */
+  type Fill = 'positions' | 'shade' | 'values' | 'shademap' | 'copies';
+  const FILLS = new Set<string>(['positions', 'shade', 'values', 'shademap', 'copies']);
+  // Many copies of a model (script interface §2.7): one array a script gives, or the store holds, drawn under the
+  // entity. A grid is not copied: it is its own surface, written whole.
+  const copies = createModelCopies((id) => entityApi?.entityModel?.(id) ?? null, (message) => options.warn?.(message));
+  const isGrid = (id: string): boolean => grids.bytesOf(id, 'positions') !== null;
+  const wholeFrom = (v: SerializableValue, most: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= most;
+  /** Exactly how many bytes a fill must be, from what it is for and the sizes the script gave; null for one that cannot be. */
+  /** How many numbers a copy is: eleven where the script does not say, or thirteen; null for any other number. */
+  const copyFloats = (v: SerializableValue): number | null => (v === null ? COPY_FLOATS : v === COPY_FLOATS || v === COPY_FLOATS_WIDE ? v : null);
+  const fillBytes = (id: string, which: Fill, a: SerializableValue, b: SerializableValue, c: SerializableValue): number | null => {
+    if (which === 'copies') {
+      const floats = copyFloats(b);
+      return floats !== null && !isGrid(id) && !!entityApi?.entityModel?.(id) && wholeFrom(a, COPY_LIMITS.entity) ? a * floats * 4 : null;
+    }
+    if (which === 'shademap') {
+      // One byte a pixel where the script does not say, or four.
+      const channels = c === null ? 1 : c;
+      return isGrid(id) && wholeFrom(a, GRID_LIMITS.mapSide) && wholeFrom(b, GRID_LIMITS.mapSide) && (channels === 1 || channels === 4) ? a * b * channels : null;
+    }
+    return grids.bytesOf(id, which);
+  };
+  const fillWith = (id: string, which: Fill, got: Uint8Array, a: SerializableValue, b: SerializableValue): boolean => {
+    if (which === 'positions') return grids.setPositions(id, got);
+    if (which === 'shade') return grids.setShade(id, got);
+    if (which === 'values') return grids.setValues(id, got);
+    if (which === 'shademap') return grids.setShadeMap(id, { width: a, height: b }, got);
+    return copies.set(id, got, copyFloats(b) ?? COPY_FLOATS);
+  };
+  const overtake = (id: string, which: Fill): void => {
+    const key = `${which}/${id}`;
+    gridFills.get(key)?.abort();
+    gridFills.delete(key);
+  };
+  closeGridFills = (): void => {
+    for (const stop of gridFills.values()) stop.abort();
+    gridFills.clear();
+  };
+  exposeRaw('__gridSetPositions', ([idH, bufferH, atH, nH]) => {
+    const id = dumped(idH);
+    if (typeof id !== 'string' || !withFloats(bufferH, atH, nH, (bytes) => grids.setPositions(id, bytes))) return context.false;
+    overtake(id, 'positions');
+    return context.true;
+  });
+  exposeRaw('__gridSetShade', ([idH, bufferH, atH, nH]) => {
+    const id = dumped(idH);
+    if (typeof id !== 'string' || !withFloats(bufferH, atH, nH, (bytes) => grids.setShade(id, bytes))) return context.false;
+    overtake(id, 'shade');
+    return context.true;
+  });
+  exposeRaw('__gridSetValues', ([idH, bufferH, atH, nH]) => {
+    const id = dumped(idH);
+    if (typeof id !== 'string' || !withFloats(bufferH, atH, nH, (bytes) => grids.setValues(id, bytes))) return context.false;
+    overtake(id, 'values');
+    return context.true;
+  });
+  expose('__gridSetDetail', (id, detail) => typeof id === 'string' && grids.setDetail(id, detail));
+  // A ramp is a few plain numbers, so it crosses as the other bridges' values do.
+  expose('__gridSetRamp', (id, ramp) => typeof id === 'string' && grids.setRamp(id, ramp));
+  exposeRaw('__gridSetShadeMap', ([idH, specH, bufferH, atH, nH]) => {
+    const id = dumped(idH);
+    const spec = dumped(specH);
+    if (typeof id !== 'string' || !withFloats(bufferH, atH, nH, (bytes) => grids.setShadeMap(id, spec, bytes), 1)) return context.false;
+    overtake(id, 'shademap');
+    return context.true;
+  });
+  exposeRaw('__copiesSet', ([idH, noneH, bufferH, atH, nH, floatsH]) => {
+    const id = dumped(idH);
+    const floats = copyFloats(dumped(floatsH));
+    if (typeof id !== 'string' || isGrid(id) || floats === null) return context.false;
+    const taken = dumped(noneH) === true ? copies.set(id, null) : withFloats(bufferH, atH, nH, (bytes) => bytes !== null && copies.set(id, bytes, floats));
+    if (!taken) return context.false;
+    overtake(id, 'copies');
+    return context.true;
+  });
+  expose('__gridFillFrom', (id, which, plugin, name, cbId, a, b, c) => {
+    if (typeof cbId !== 'number' || cbId <= 0 || typeof id !== 'string' || typeof which !== 'string' || !FILLS.has(which)) return false;
+    // Exactly as many bytes as what is filled holds: the store's client takes an answer of that length or none.
+    const bytes = fillBytes(id, which as Fill, a ?? null, b ?? null, c ?? null);
+    if (bytes === null || typeof plugin !== 'string' || typeof name !== 'string' || !WORLDOS_NAME.test(plugin) || !WORLDOS_NAME.test(name)) return false;
+    if (!worldosNamed() || gridFillsUnanswered >= WORLDOS_MAX_WAITING) return false;
+    overtake(id, which as Fill);
+    const stop = new AbortController();
+    const key = `${which}/${id}`;
+    gridFills.set(key, stop);
+    gridFillsUnanswered += 1;
+    const answer = (filled: boolean): void => {
+      gridFillsUnanswered -= 1;
+      if (gridFills.get(key) === stop) gridFills.delete(key);
+      deferResume(cbId, [filled], true);
+    };
+    whenWorldos((host) => {
+      if (!host?.data || stop.signal.aborted) return answer(false);
+      let reading: Promise<Uint8Array | null>;
+      try {
+        reading = Promise.resolve(host.data(plugin, name, bytes, stop.signal));
+      } catch {
+        return answer(false);
+      }
+      reading.then(
+        (got) => answer(!stop.signal.aborted && got instanceof Uint8Array && fillWith(id, which as Fill, got, a ?? null, b ?? null)),
+        () => answer(false),
+      );
+    });
+    return true;
+  });
+  expose('__worldCameraCapture', (id, captureOptions, cbId) => {
+    const capture = entityApi?.worldCameraCapture;
+    if (typeof id !== 'string' || !capture) {
+      filesHost?.warn('[webverse] camera: a picture was not taken: this world has no cameras to take one with');
+      return false;
+    }
+    return fileCall<SerializableValue>(cbId, null, async (files) => {
+      const done = files.beginCapture();
+      if (!done) return null;
+      try {
+        const shot = await entityApi.worldCameraCapture!(id, captureOptions ?? null);
+        return shot && !disposed ? files.keepPicture(shot.picture, shot.width, shot.height) : null;
+      } catch (err) {
+        // An answer of null, never a silent one: what went wrong is the visitor's console's to show.
+        filesHost?.warn(`[webverse] camera: a picture was not taken: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      } finally {
+        done();
+      }
+    });
+  });
+  expose('__pictureRelease', (id) => {
+    if (typeof id !== 'string' || !filesLoading) return false;
+    void filesLoading.then((files) => files?.releasePicture(id));
+    return true;
+  });
+
   // ClientHints and Chat (the client-hints profile's Script surface).
   // Plain strings cross; OnMessage is PERSISTENT (release=false), the prior
   // registration released on a re-register.
@@ -740,6 +1268,154 @@ export function createSandboxFromModule(
     return true;
   });
 
+  // WorldServer (script interface §11): asking the programs the world's store runs. The store's client arrives some
+  // time after the world's scripts start (it is read over the network), so a call made before then waits for
+  // it, a bounded number of them and for a bounded time. Names are checked here as well as by the client: a
+  // call with a bad name never leaves the sandbox's own side.
+  const worldosHost = (): WorldosScriptHost | undefined => peopleHost?.worldos?.();
+  // A world that names no store is told why its calls answer nothing, once: the silence is otherwise the same as a
+  // store that is slow, or a name that is wrong.
+  let worldosUnnamedSaid = false;
+  const worldosNamed = (): boolean => {
+    if (!peopleHost?.worldos) return false;
+    if (peopleHost.hintsGet('placements.src')) return true;
+    if (!worldosUnnamedSaid) {
+      worldosUnnamedSaid = true;
+      options.warn?.(
+        '[webverse] WorldServer: this world\'s script asked its own server, and the world names none, so the call answered nothing. A world names its server in its document: declare <profile>client-hints</profile> and give hints:placements a src. Further such calls are not shown',
+      );
+    }
+    return false;
+  };
+  const worldosWaiting: Array<{ since: number; run: (host: WorldosScriptHost | undefined) => void }> = [];
+  let worldosRequestsWaiting = 0;
+  /** Runs `run` with the store's client, now or when it arrives. Answers what waits, when something does. */
+  const whenWorldos = (run: (host: WorldosScriptHost | undefined) => void): { since: number; run: (host: WorldosScriptHost | undefined) => void } | undefined => {
+    const host = worldosHost();
+    if (host) {
+      run(host);
+      return undefined;
+    }
+    const waiting = { since: now(), run };
+    worldosWaiting.push(waiting);
+    return waiting;
+  };
+  pumpWorldos = (): void => {
+    if (worldosWaiting.length === 0) return;
+    const host = worldosHost();
+    const due = host ? worldosWaiting.splice(0, worldosWaiting.length) : [];
+    // A store that never comes (its description could not be loaded at all) answers nothing, in the end.
+    while (!host && worldosWaiting.length > 0 && now() - worldosWaiting[0]!.since > WORLDOS_WAIT_MS) due.push(worldosWaiting.shift()!);
+    for (const w of due) w.run(host);
+  };
+  /** Gives each subscription the latest thing it was told since the last frame. */
+  pumpWorldosTold = (): void => {
+    for (const [id, rec] of [...worldosSubs]) {
+      if (disposed) return;
+      const told = rec.told;
+      if (told === undefined || worldosSubs.get(id) !== rec) continue;
+      rec.told = undefined;
+      reportCallbackError(resumeCallback(rec.cbId, told));
+    }
+  };
+  // A send is not kept for a store that has not been read: steering that arrives late is worse than none.
+  // One refused here is counted beside those the store's client counts.
+  let worldosSendsDropped = 0;
+  expose('__worldosSend', (plugin, verb, body) => {
+    if (!worldosNamed()) return false;
+    const host = worldosHost();
+    const named = typeof plugin === 'string' && typeof verb === 'string' && WORLDOS_NAME.test(plugin) && WORLDOS_NAME.test(verb);
+    if (!named || !host?.send || JSON.stringify(body ?? null).length > WORLDOS_MAX_BODY_CHARS) {
+      worldosSendsDropped += 1;
+      return false;
+    }
+    return host.send(plugin, verb, body) === true;
+  });
+  expose('__worldosSendCounts', () => {
+    if (!worldosNamed()) return null;
+    const counts = worldosHost()?.sendCounts?.();
+    return { sent: counts?.sent ?? 0, dropped: (counts?.dropped ?? 0) + worldosSendsDropped };
+  });
+  expose('__worldosRequest', (plugin, verb, body, cbId) => {
+    if (!worldosNamed() || typeof cbId !== 'number' || cbId <= 0) return false;
+    if (typeof plugin !== 'string' || typeof verb !== 'string' || !WORLDOS_NAME.test(plugin) || !WORLDOS_NAME.test(verb)) return false;
+    // Far too large to send is refused here; the exact limit, in bytes, is the client's.
+    if (JSON.stringify(body ?? null).length > WORLDOS_MAX_BODY_CHARS) return false;
+    if (!worldosHost() && worldosRequestsWaiting >= WORLDOS_MAX_WAITING) return false;
+    const waited = !worldosHost();
+    if (waited) worldosRequestsWaiting += 1;
+    whenWorldos((host) => {
+      if (waited) worldosRequestsWaiting -= 1;
+      if (!host) return deferResume(cbId, [null]);
+      host.request(plugin, verb, body).then(
+        (answer) => deferResume(cbId, [answer === null ? null : ({ status: answer.status, body: answer.body } as SerializableValue)]),
+        () => deferResume(cbId, [null]),
+      );
+    });
+    return true;
+  });
+  // A subscription that waits for the store keeps hold of what waits, so that dropping it takes that away too:
+  // what waits is then never more than the subscriptions a world may have, however often it drops and remakes them.
+  interface WorldosSub {
+    cbId: number;
+    host?: WorldosScriptHost;
+    hostId?: number | null;
+    waiting?: (typeof worldosWaiting)[number] | undefined;
+    /** The latest telling not yet given to the script, as JSON. */
+    told?: string | undefined;
+  }
+  const worldosSubs = new Map<number, WorldosSub>();
+  let worldosNextSub = 1;
+  expose('__worldosSubscribe', (plugin, topic, cbId, rate) => {
+    if (!worldosNamed() || typeof cbId !== 'number' || cbId <= 0) return null;
+    if (typeof plugin !== 'string' || typeof topic !== 'string' || !WORLDOS_NAME.test(plugin) || !WORLDOS_NAME.test(topic)) return null;
+    if (rate !== null && rate !== undefined && !finite(rate)) return null;
+    const asked = finite(rate) ? Math.min(WORLDOS_MAX_RATE, Math.max(1, rate)) : undefined;
+    if (worldosSubs.size >= WORLDOS_MAX_SUBSCRIPTIONS) return null;
+    const id = worldosNextSub++;
+    const rec: WorldosSub = { cbId };
+    worldosSubs.set(id, rec);
+    rec.waiting = whenWorldos((host) => {
+      rec.waiting = undefined;
+      // The store never came, or the world closed while it waited: there is nothing to attach.
+      if (!host || worldosSubs.get(id) !== rec) return;
+      rec.host = host;
+      // However fast the store tells, the script is called once a frame for this subscription, with the latest.
+      rec.hostId = host.subscribe(
+        plugin,
+        topic,
+        (body, n) => {
+          if (worldosSubs.get(id) === rec) rec.told = JSON.stringify([body ?? null, n]);
+        },
+        asked,
+      );
+    });
+    return id;
+  });
+  const worldosDrop = (id: number): boolean => {
+    const rec = worldosSubs.get(id);
+    if (!rec) return false;
+    worldosSubs.delete(id);
+    if (rec.waiting) {
+      const at = worldosWaiting.indexOf(rec.waiting);
+      if (at >= 0) worldosWaiting.splice(at, 1);
+      rec.waiting = undefined;
+    }
+    if (rec.host && typeof rec.hostId === 'number') rec.host.unsubscribe(rec.hostId);
+    return true;
+  };
+  expose('__worldosUnsubscribe', (id) => {
+    if (typeof id !== 'number') return false;
+    const cbId = worldosSubs.get(id)?.cbId;
+    if (!worldosDrop(id)) return false;
+    if (cbId !== undefined) releaseCallback(cbId);
+    return true;
+  });
+  closeWorldos = (): void => {
+    for (const id of [...worldosSubs.keys()]) worldosDrop(id);
+    worldosWaiting.length = 0;
+  };
+
   // Dock (the same Script surface): a tool's name and picture cross as plain
   // strings and its press as a PERSISTENT callback id, released when the
   // tool goes. The host decides whether there is room for it.
@@ -748,7 +1424,10 @@ export function createSandboxFromModule(
   expose('__dockAdd', (name, picture, cbId) => {
     const d = dock();
     if (!d || typeof cbId !== 'number' || cbId <= 0) return null;
-    const id = d.addTool(String(name ?? ''), picture == null ? null : String(picture), () => deferResume(cbId, [], false));
+    const id = d.addTool(String(name ?? ''), picture == null ? null : String(picture), () => {
+      toolPress = { id: `tool-${++toolPresses}`, at: now() };
+      deferResume(cbId, [], false);
+    });
     if (id === null) return null;
     dockCbs.set(id, cbId);
     return id;
@@ -814,6 +1493,21 @@ export function createSandboxFromModule(
       releaseCallback(rec.cbId);
     }
     return null;
+  });
+  // The frame callback (script interface §2.1): 0 when refused, past the limit.
+  expose('__onFrame', (cbId) => {
+    if (typeof cbId !== 'number' || cbId === 0 || frameCallbacks.size >= MAX_FRAME_CALLBACKS) return 0;
+    const id = nextFrameId++;
+    frameCallbacks.set(id, { cbId, owedMs: 0 });
+    return id;
+  });
+  expose('__stopOnFrame', (id) => {
+    if (typeof id !== 'number') return false;
+    const rec = frameCallbacks.get(id);
+    if (rec === undefined) return false;
+    frameCallbacks.delete(id);
+    releaseCallback(rec.cbId);
+    return true;
   });
 
   // Inject the World-API PRELUDE (WorldTypes/Logging/Time/Context/
@@ -930,9 +1624,12 @@ export function createSandboxFromModule(
     deferredDispatch.push({ code, label });
   };
 
-  const tick = (deltaMs: number): void => {
+  const tick = (deltaMs: number, drawsFrame = true): void => {
     if (disposed) return;
     const dt = typeof deltaMs === 'number' && deltaMs > 0 ? deltaMs : 0;
+    reachMs += dt;
+    lightReach.refresh();
+    refreshHoles();
     // ONE wall-clock origin for the WHOLE tick. Steps 1-2 (deferred
     // flush + timers) spend real time; step-3's job pump gets the REMAINING budget
     // measured from here, NOT a fresh full tickBudgetMs, so the worst-case frame is
@@ -963,6 +1660,10 @@ export function createSandboxFromModule(
       }
     }
 
+    // (1c) Calls to the world's store that waited for it to be read, and what it told since the last frame.
+    pumpWorldos();
+    pumpWorldosTold();
+
     // (2) Advance timers (decrement each by the frame delta, run those due).
     if (timers.size > 0) {
       for (const [timerId, rec] of [...timers]) {
@@ -985,6 +1686,59 @@ export function createSandboxFromModule(
           rec.remainingMs += rec.intervalMs ?? 0;
           // guard against a zero-interval spin within a single tick
           if ((rec.intervalMs ?? 0) <= 0) rec.remainingMs = 0.0001;
+        }
+      }
+    }
+
+    // (2b) The frame callbacks, on a frame the shell draws. They share the tick's one budget, counted from the start of
+    // this tick's script work, timers included, and none runs past what is left of it, so the frame callbacks never
+    // take the frame past that budget. The first in turn always gets at least a quarter of the budget, so a world whose
+    // timers spend it still steps one callback a frame. Once the budget is spent no more start, and the first left
+    // waiting goes first next frame, so none starves however many there are.
+    //   A callback cut off while it was first in its frame had the whole of what was left and still did not finish:
+    // it is a runaway and is dropped, as an overrunning interval is. One cut off after others had used the time is
+    // not: it is called again, first, on the next frame, from the start. One that merely threw keeps running. A
+    // callback is given the frame time since it last ran, so one that waited is not short of it.
+    if (frameCallbacks.size > 0) {
+      for (const rec of frameCallbacks.values()) rec.owedMs += dt;
+    }
+    if (frameCallbacks.size > 0 && drawsFrame) {
+      const order = [...frameCallbacks.keys()];
+      const from = frameResumeAt === undefined ? 0 : Math.max(0, order.indexOf(frameResumeAt));
+      frameResumeAt = undefined;
+      const frameDeadline = tickStart + tickBudgetMs;
+      const firstFloor = Math.max(MIN_JOB_BUDGET_MS, tickBudgetMs / 4);
+      for (let k = 0; k < order.length; k++) {
+        if (disposed) return;
+        const id = order[(from + k) % order.length]!;
+        const rec = frameCallbacks.get(id);
+        if (!rec) continue;
+        const left = frameDeadline - now();
+        if (k > 0 && left <= 0) {
+          frameResumeAt = id;
+          break;
+        }
+        const budget = k === 0 ? Math.max(firstFloor, left) : left;
+        const startedAt = now();
+        const err = resumeCallback(rec.cbId, `[${Math.min(MAX_FRAME_STEP_S, rec.owedMs / 1000)}]`, budget);
+        if (err?.interrupted && k > 0) {
+          // Cut short for time the others used: not a runaway. It keeps the time it is owed and goes first next frame.
+          frameResumeAt = id;
+          break;
+        }
+        rec.owedMs = 0;
+        // One stopped for good is said in its own words, below, and not as a failed callback as well.
+        reportCallbackError(err, err?.interrupted);
+        if (err?.interrupted) {
+          frameCallbacks.delete(id);
+          releaseCallback(rec.cbId);
+          // Said here, once: the callback is gone, and nothing later would say why the world's script went still.
+          if (options.warn && stoppedSaid < SCRIPT_WARNING_LIMITS.stopped) {
+            stoppedSaid += 1;
+            options.warn(
+              `[webverse] a world script's frame callback (Time.OnFrame) was stopped for running past its time and will not run again: it had ${Math.round(budget)} ms and ran for ${Math.round(now() - startedAt)} ms`,
+            );
+          }
         }
       }
     }
@@ -1055,8 +1809,13 @@ export function createSandboxFromModule(
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    closeWorldos();
+    closeGridFills();
     timers.clear();
+    frameCallbacks.clear();
     deferred.length = 0;
+    picked.clear();
+    void filesLoading?.then((files) => files?.dispose());
     // DRAIN the QuickJS pending-job queue BEFORE freeing the runtime.
     // A world with a large/unbounded pending job graph — e.g. a promise FANOUT
     // (`function fan(){ for(i<200) Promise.resolve().then(fan); }`) whose queue

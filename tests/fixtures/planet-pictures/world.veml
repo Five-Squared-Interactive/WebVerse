@@ -1,0 +1,18 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0"
+      xmlns:planet="http://www.fivesqd.com/schemas/veml/4.0/profiles/planet"
+      xmlns:hints="http://www.fivesqd.com/schemas/veml/4.0/profiles/client-hints"
+      version="4.0">
+  <metadata>
+    <title>Planet pictures sample</title>
+    <script src="world.js"/>
+    <profile>planet</profile>
+    <profile>client-hints</profile>
+    <capability>files</capability>
+  </metadata>
+  <environment>
+    <background color="#000000ff"/>
+    <planet:planet src="planet.json" radius="25000" reach="25000" spawn="0,0" day-length="1200" time="12"/>
+    <hints:hints><hints:planet zoom="on" air="3000" clouds="0.5" cloud-altitude="1500" cloud-opacity="0.85"/></hints:hints>
+    <html tag="card" url="card.html" screen="0.02 0.14 0.24 0.3" on-message="card.said"/>
+  </environment>
+</veml>

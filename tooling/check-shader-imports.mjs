@@ -94,6 +94,10 @@ export const MANIFEST_MODULES = [
   // A planet's clouds: a ShaderMaterial with inline GLSL and WGSL (nothing for
   // the vite mirror). Code-split — a world without clouds never fetches it.
   { relPath: 'src/scene/planet/cloudChunk.ts', chunk: true },
+  // A planet's night lights and cloud map: ShaderMaterials with inline GLSL
+  // and WGSL, and the pictures' textures (nothing for the vite mirror).
+  // Code-split: a planet whose description names no picture never fetches it.
+  { relPath: 'src/scene/planet/picturesChunk.ts', chunk: true },
   // The sun's flare and the bloom: the lens flare system, its pictures' textures and the
   // rendering pipeline. Code-split — a world that wants neither never fetches it.
   { relPath: 'src/scene/planet/sunEffectsChunk.ts', chunk: true },
@@ -113,9 +117,16 @@ export const MANIFEST_MODULES = [
   // sources' glow): a material plugin with inline GLSL and WGSL (nothing for
   // the vite mirror). Code-split — a tier that draws neither never fetches it.
   { relPath: 'src/scene/planet/blockLightChunk.ts', chunk: true },
+  // A script's grid beyond its colour and shade (a ramp, a shade map) and a model's copies: a material plugin with
+  // inline GLSL and WGSL, a raw texture, and the engine's thin instances (nothing for the vite mirror). Code-split,
+  // fetched the first time a world's script asks for one of them.
+  { relPath: 'src/scene/gridLookChunk.ts', chunk: true },
   // A planet's terrain tiles dissolving into the finer or coarser ones that replace them: a material plugin with
   // inline GLSL and WGSL (nothing for the vite mirror). Code-split, fetched as a planet's view starts.
   { relPath: 'src/scene/planet/tileFadeChunk.ts', chunk: true },
+  // A planet's terrain shadowed by the horizon data its tiles carry: a material plugin with inline GLSL and WGSL
+  // (nothing for the vite mirror). Code-split, fetched only by a planet whose description names horizon data.
+  { relPath: 'src/scene/planet/horizonShadowsChunk.ts', chunk: true },
   // A planet's temporal anti-aliasing and upscaling: two post-processes and a
   // material plugin with inline GLSL and WGSL (nothing for the vite mirror).
   // Code-split — a tier or a visitor that does not smooth edges never fetches it.
@@ -128,6 +139,9 @@ export const MANIFEST_MODULES = [
   // inline GLSL and WGSL (nothing for the vite mirror). Code-split — a tier without
   // contact shadows, or a visitor who leaves motion blur off, never fetches them.
   { relPath: 'src/scene/planet/contactShadowsChunk.ts', chunk: true },
+  // Ambient occlusion over any world's view: the passes' shader language (a Materials specifier, rule 1), inline
+  // GLSL and WGSL, nothing for the vite mirror. Code-split: a world on a tier that does not draw it never fetches it.
+  { relPath: 'src/scene/view/ambientOcclusionChunk.ts', chunk: true },
   { relPath: 'src/scene/planet/motionBlurChunk.ts', chunk: true },
   // A planet's colour grade and focus: one post-process with inline GLSL and WGSL and the look-up
   // table's texture (nothing for the vite mirror). Code-split — a world that grades nothing, seen from
@@ -137,6 +151,15 @@ export const MANIFEST_MODULES = [
   // body factory. No shader specifiers (nothing for the vite mirror);
   // code-split — a world that never asks for a body never fetches it.
   { relPath: 'src/scene/physics/physicsChunk.ts', chunk: true },
+  // A world's own cameras: their render targets and the cameras that draw into
+  // them or into a rectangle of the view. No shader specifiers (the pictures are
+  // drawn with the world's own materials); code-split — a world that makes no
+  // camera never fetches it.
+  { relPath: 'src/scene/cameras/worldCamerasChunk.ts', chunk: true },
+  // The marks profile's lines, points and labels: a ShaderMaterial per mark with
+  // inline GLSL and WGSL, and a label's text texture (nothing for the vite
+  // mirror). Code-split: a world with no mark never fetches it.
+  { relPath: 'src/scene/marks/marksChunk.ts', chunk: true },
 ];
 
 /** Files allowed to contain forbidden-looking specifiers, with the reason. */
@@ -152,17 +175,24 @@ const ALLOWLIST = new Set([
   'src/scene/fog/fogHeightChunk.ts', // the height fog chunk manifest
   'src/scene/planet/atmosphereChunk.ts', // the planet atmosphere chunk manifest
   'src/scene/planet/cloudChunk.ts', // the planet cloud chunk manifest
+  'src/scene/planet/picturesChunk.ts', // the planet pictures chunk manifest
   'src/scene/planet/sunEffectsChunk.ts', // the sun flare and bloom chunk manifest
   'src/scene/planet/eyeChunk.ts', // the planet eye chunk manifest
   'src/scene/planet/waterReflectChunk.ts', // the planet water reflections chunk manifest
   'src/scene/planet/swayChunk.ts', // the planet sway chunk manifest
   'src/scene/planet/blockLightChunk.ts', // the planet block light chunk manifest
+  'src/scene/gridLookChunk.ts', // the grid look chunk manifest
   'src/scene/planet/tileFadeChunk.ts', // the planet terrain tiles' dissolve chunk manifest
+  'src/scene/planet/horizonShadowsChunk.ts', // the planet terrain's horizon shadows chunk manifest
   'src/scene/planet/temporalChunk.ts', // the planet temporal anti-aliasing chunk manifest
   'src/scene/planet/editChunk.ts', // the planet editing chunk manifest
   'src/scene/planet/contactShadowsChunk.ts', // the planet contact shadows chunk manifest
+  'src/scene/view/ambientOcclusionChunk.ts', // the view's ambient occlusion chunk manifest
   'src/scene/planet/motionBlurChunk.ts', // the planet motion blur chunk manifest
   'src/scene/planet/gradeFocusChunk.ts', // the planet colour grade and focus chunk manifest
+  'src/scene/physics/physicsChunk.ts', // the physics chunk manifest: which scene the engine's plugin asks, no shader
+  'src/scene/cameras/worldCamerasChunk.ts', // the world cameras chunk manifest
+  'src/scene/marks/marksChunk.ts', // the marks chunk manifest
   'vite.config.ts', // the optimizeDeps mirror of the manifests
   'tooling/check-shader-imports.mjs', // this checker's own patterns
   'tests/unit/shaderManifest.test.ts', // fixture strings exercising the checker

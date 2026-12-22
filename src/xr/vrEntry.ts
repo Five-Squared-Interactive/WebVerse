@@ -50,7 +50,7 @@ export interface VrEntryDeps {
   feet(): XrVec3;
   teleportFeet(x: number, y: number, z: number): void;
   /** VR stick movement through the same grounding and collision as desktop, and the turn a moving floor gave. */
-  stepFeet(dx: number, dz: number, dtS: number): XrVec3 & { turnRad?: number };
+  stepFeet(dx: number, dz: number, dtS: number, stick?: { forward: number; strafe: number }): XrVec3 & { turnRad?: number };
   navigate(href: string): void;
   onXrInput?(frame: XrInputFrame): void;
   createPointerAffordance: NonNullable<XrSessionOptions['createPointerAffordance']>;
@@ -76,6 +76,8 @@ export interface VrEntryDeps {
     lines(): string[];
     create(scene: unknown): { show(lines: readonly string[]): void; dispose(): void };
   };
+  /** Called each time a session starts presenting. */
+  onPresenting?: () => void;
 }
 
 export interface VrEntry {
@@ -143,7 +145,7 @@ export function mountVrEntry(deps: VrEntryDeps): VrEntry {
         },
         getControlFlags: () => deps.session.worldControlFlags(),
         ...(deps.bar ? { bar: deps.bar } : {}),
-        stepLocomotion: (dx, dz, dt) => deps.stepFeet(dx, dz, dt),
+        stepLocomotion: (dx, dz, dt, stick) => deps.stepFeet(dx, dz, dt, stick),
         onXrInput: (frame) => deps.onXrInput?.(frame),
         getPortalCandidates: () => deps.session.portals(),
         getWalkableMeshes: () => deps.session.walkableMeshes(),
@@ -163,6 +165,7 @@ export function mountVrEntry(deps: VrEntryDeps): VrEntry {
       // A headset- or system-started exit: release the session for a clean re-enter.
       made.onStateChange((presenting) => {
         button.setPresenting(presenting);
+        if (presenting) deps.onPresenting?.();
         if (!presenting && controller === made) {
           dropHud();
           made.dispose();

@@ -101,16 +101,28 @@ export interface DesktopInput extends LocomotionInputSource {
    * member, never prototype pollution).
    */
   isKeyDown(key: string): boolean;
+  /** Forgets which keys a world's script asked about, as that world closes: they are the browser's again. */
+  forgetKeys(): void;
   /** Jump queue consume — ALWAYS present on the desktop source (bound key). */
   consumeJump(): boolean;
-  /** True while the bound jump key is held and the pointer is locked (hold-to-keep-jumping). */
+  /** True while the bound jump key is held and the pointer is locked or the world's (hold-to-keep-jumping). */
   jumpHeld(): boolean;
-  /** True while the bound descend key is held and the pointer is locked (fly-mode descend). */
+  /** True while the bound descend key is held and the pointer is locked or the world's (fly-mode descend). */
   descendHeld(): boolean;
-  /** True while the bound run key is held and the pointer is locked (walking runs). */
+  /** True while the bound run key is held and the pointer is locked or the world's (walking runs). */
   runHeld(): boolean;
+  /** Let go of a pointer lock this input took: the world has just taken the pointer. */
+  releasePointer(): void;
   dispose(): void;
 }
+
+/**
+ * Who has the mouse pointer (client-hints `controls.pointer`). `shell`: a click
+ * captures it and the mouse turns the view. `world`: a click only focuses the
+ * view, the cursor stays shown, the mouse never turns the view, and the
+ * walking keys work without a capture.
+ */
+export type PointerMode = 'shell' | 'world';
 
 /**
  * An OBSERVE-ONLY key tap. The script `inputevent` dispatcher
@@ -145,7 +157,12 @@ export function createDesktopInput(
   onRawKey?: RawKeyObserver,
   getBindings: BindingsSource = () => DEFAULT_BINDINGS,
   pageLifecycle?: PageLifecycleTarget,
+  pointerMode: () => PointerMode = () => 'shell',
 ): DesktopInput {
+  const worldHasPointer = (): boolean => pointerMode() === 'world';
+  // Movement intent counts while the pointer is captured, or always when the world has the pointer: then nothing is
+  // ever captured, and the keys reach the view only once a click has focused it.
+  const engaged = (): boolean => locked || worldHasPointer();
   // The bound movement/jump/descend codes feed `held`. All share the held
   // set's lifecycle (cleared on unlock/blur/dispose — a stale hold never
   // persists).
@@ -164,6 +181,10 @@ export function createDesktopInput(
   // immune (a `__proto__` key is a normal member). Cleared on blur (a keyup that
   // never arrives after focus leaves the canvas), like `held`.
   const pressedKeys = new Set<string>();
+  // The keys the world's script has asked about. A script has no event to cancel, so the browser's own answer to
+  // one of these (F1 opens Help, F3 Find) is cancelled here while the canvas has the keyboard. Never a chord,
+  // and never a key a visitor reloads, leaves or looks into the page with.
+  const asked = new Set<string>();
   // The lock may ALREADY be held on this canvas when the input is created —
   // a lock taken before this module ran. `pointerlockchange` never re-fires
   // for a lock that didn't change, so reading the real state here is what
@@ -176,7 +197,7 @@ export function createDesktopInput(
   const onClick: Listener = () => {
     // Keyboard focus + pointer lock on the same user gesture.
     canvas.focus();
-    if (!locked) {
+    if (!locked && !worldHasPointer()) {
       try {
         // May return a promise (newer lib.dom); rejection (user denied / not
         // allowed yet) is non-fatal — the next click retries. Older engines
@@ -199,12 +220,13 @@ export function createDesktopInput(
     if (onRawKey && !k.repeat) onRawKey('down', k.key, k.code);
     const bindings = getBindings();
     if (trackedCodes(bindings).has(k.code)) held.add(k.code);
-    if (bindings.jump.includes(k.code) && !k.repeat && locked) {
+    if (bindings.jump.includes(k.code) && !k.repeat && engaged()) {
       jumpQueued = true;
       // The jump key scrolls the page on a focused element (Space) — never
       // while it means jump.
       k.preventDefault?.();
     }
+    if (asked.has(k.key) && !k.ctrlKey && !k.metaKey && !k.altKey && !/^(F5|F11|F12|Escape|Tab)$/.test(k.key)) k.preventDefault?.();
     // Raw held-key state for Input.GetKeyValue (Set.add is repeat-
     // idempotent, so an OS auto-repeat does not disturb it).
     pressedKeys.add(k.key);
@@ -218,7 +240,7 @@ export function createDesktopInput(
   };
 
   const onMouseMove: Listener = (ev) => {
-    if (!locked) return;
+    if (!locked || worldHasPointer()) return;
     if (skipNextMouseMove) {
       skipNextMouseMove = false;
       return;
@@ -289,9 +311,13 @@ export function createDesktopInput(
 
   return {
     isPointerLocked: () => locked,
-    isKeyDown: (key: string): boolean => pressedKeys.has(key),
+    isKeyDown(key: string): boolean {
+      if (asked.size < 64) asked.add(key);
+      return pressedKeys.has(key);
+    },
+    forgetKeys: () => asked.clear(),
     moveAxes(): MoveAxes {
-      if (!locked) return { forward: 0, strafe: 0 };
+      if (!engaged()) return { forward: 0, strafe: 0 };
       const b = getBindings();
       const anyHeld = (codes: readonly string[]): boolean => codes.some((c) => held.has(c));
       return {
@@ -313,17 +339,20 @@ export function createDesktopInput(
     jumpHeld(): boolean {
       // Lock-gated at READ time like moveAxes — movement intent never leaks
       // while the browser owns the pointer.
-      return locked && getBindings().jump.some((c) => held.has(c));
+      return engaged() && getBindings().jump.some((c) => held.has(c));
     },
     descendHeld(): boolean {
       // Fly-mode descend: the bound descend key(s) held, tracked by CODE (not
       // raw `key`) so it flows through the SAME live-bindings seam as
       // movement/jump — lock-gated at read like the rest of movement intent.
-      return locked && getBindings().descend.some((c) => held.has(c));
+      return engaged() && getBindings().descend.some((c) => held.has(c));
     },
     runHeld(): boolean {
       // Walking run: the bound run key(s) held, through the same live bindings, lock-gated at read.
-      return locked && getBindings().run.some((c) => held.has(c));
+      return engaged() && getBindings().run.some((c) => held.has(c));
+    },
+    releasePointer(): void {
+      releaseOurLock();
     },
     dispose(): void {
       // Release BEFORE the pointerlockchange listener goes, so the browser's

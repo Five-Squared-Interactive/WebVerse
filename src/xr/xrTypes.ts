@@ -111,7 +111,8 @@ export interface XrSessionOptions {
    * the single desktop physics path, never a second one). `turnRad` is how far
    * the floor under the feet turned the visitor this step; the rig turns by it.
    */
-  stepLocomotion?(worldDx: number, worldDz: number, dtS: number): XrVec3 & { turnRad?: number };
+  /** `stick`: the motion stick as it is, forward and sideways, for a seat that is driven by it. */
+  stepLocomotion?(worldDx: number, worldDz: number, dtS: number, stick?: { forward: number; strafe: number }): XrVec3 & { turnRad?: number };
   /**
    * Route the frame's XR controller inputs through the runtime's
    * EXISTING `inputevent` dispatcher names (thumbstick→`move`/`endmove`,

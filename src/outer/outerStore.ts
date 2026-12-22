@@ -40,6 +40,10 @@
  *
  * A browser that gives the page no storage, or refuses it, is a page that
  * remembers nothing: every call here is safe to make.
+ *
+ * The menu's Forget goes wider than these lists (menuChunk.ts,
+ * `forgetEverything`): every key of WebVerse's own in either store, whoever
+ * wrote it. Only the visitor's choice not to be counted stays.
  */
 import { PENDING_KEY } from './handoff';
 import { placeWorld, shownTitle, type FramesDomain, type PageAddress, type WorldPlace } from './outerCore';
@@ -132,12 +136,33 @@ export function hostStorage(win: Window): { lasting: Storage | null; tab: Storag
 export const ADDED_NOTE_KEY = 'webverse.outer.added-now';
 
 /**
- * Every key the page writes for the tab alone, gone when the tab closes.
- * There are two: the note that the tab handed a world to a service and is
- * waiting to come back (handoff.ts), which holds a random word and the
- * file's name and nothing of the visitor's; and the note above.
+ * The tab's note of the visitor's own places, from their sign-in (worldsPanel.ts): each one's title, link,
+ * picture and whether it is restricted. Kept here, in the page's own storage, never in an area a frame is handed.
  */
-export const NOTED_KEYS = [PENDING_KEY, ADDED_NOTE_KEY] as const;
+export const YOUR_PLACES_KEY = 'webverse.outer.your-places';
+
+/**
+ * The tab's note that it asked a world's host for an edit pass and is waiting to come back (net/editPass.ts): the
+ * verifier it will trade the ticket with, the host, the world, and when. Spent on the way back.
+ */
+export const EDIT_FLOW_KEY = 'webverse.outer.edit-flow';
+
+/**
+ * The tab's note of a restricted world's pass (net/passKeeping.ts): the world, the pass, and when it came. Short-lived
+ * and for that world alone; kept so a reload opens the world again without going back to its host.
+ */
+export const WORLD_PASS_KEY = 'webverse.outer.world-pass';
+
+/** The tab's note that it went to a world's host for a pass (net/passKeeping.ts): the world, and when. */
+export const HANDED_OFF_KEY = 'webverse.outer.handed-off';
+
+/**
+ * Every key the page writes for the tab alone, gone when the tab closes.
+ * There are six: the note that the tab handed a world to a service and is
+ * waiting to come back (handoff.ts), which holds a random word and the
+ * file's name and nothing of the visitor's; and the five notes above.
+ */
+export const NOTED_KEYS = [PENDING_KEY, ADDED_NOTE_KEY, YOUR_PLACES_KEY, EDIT_FLOW_KEY, WORLD_PASS_KEY, HANDED_OFF_KEY] as const;
 
 /**
  * The tab's own notes, or null where the browser gives none or refuses.

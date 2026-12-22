@@ -33,6 +33,11 @@ export interface SettingsMenuDeps {
   controller: { get(): ShellSettings; saveUserSettings(partial: PartialShellSettings): void };
   /** Where the visitor name is kept (the page's localStorage). */
   nameStore?: NameStore;
+  /**
+   * The name the page says the visitor is signed in as (a world's own page names it). Others see this name, and the
+   * label over the avatar shows it, so Settings shows it too, as something changed on the account, not here.
+   */
+  signedInName?: string;
   /** A setting changed: redraw what reads it (the messages panel). */
   onChanged?: () => void;
   /** Forget what the visitor allowed or blocked for the current world's site (§9); the next visit asks again. */
@@ -206,10 +211,17 @@ export function mountSettingsMenu(doc: Document, deps: SettingsMenuDeps): Settin
   panel.append(title, nameLabel, name, note, cornerLabel, corner, keepLabel, speedLabel, speed, muteLabel, mute, volumeLabel, volume, qualityLabel, quality, temporalLabel, temporal, blurLabel, blur, focusLabel, focus, terrainLabel, terrain, reliefLabel, relief, thingsLabel, things, styleLabel, styleChoice, forget, close);
   doc.body.append(button, panel);
 
+  const signedIn = deps.signedInName?.trim() || undefined;
+  if (signedIn !== undefined) name.readOnly = true;
+  const shownName = (): string => signedIn ?? visitorName(deps.nameStore);
   const saveName = (): void => {
+    if (signedIn !== undefined) {
+      name.value = signedIn;
+      return;
+    }
     const chosen = chooseVisitorName(deps.nameStore, name.value);
     if (chosen === null) {
-      name.value = visitorName(deps.nameStore);
+      name.value = shownName();
       note.textContent = 'A name cannot be blank.';
       return;
     }
@@ -227,8 +239,8 @@ export function mountSettingsMenu(doc: Document, deps: SettingsMenuDeps): Settin
     shut();
   };
   const open = (): void => {
-    name.value = visitorName(deps.nameStore);
-    note.textContent = '';
+    name.value = shownName();
+    note.textContent = signedIn !== undefined ? 'The name you are signed in with. Others see it.' : '';
     corner.value = deps.controller.get().messages.corner;
     speed.value = String(deps.controller.get().locomotion.lookSpeed);
     mute.checked = deps.controller.get().sound.muted;

@@ -16,6 +16,7 @@
 import type { VemlPlanetSite } from '../../veml/documentModel';
 import { planetNumber, readSite } from '../../veml/planetValues';
 import { resolveWorldUri } from '../../veml/uriResolve';
+import { readPlanetPictures, type PlanetPictures } from './planetPictures';
 
 export interface PlanetDescription {
   seaLevel?: number;
@@ -26,7 +27,11 @@ export interface PlanetDescription {
   styles: string[];
   /** The surface scheme and its own fields, when one is named. */
   surface?: { scheme: string } & Record<string, unknown>;
+  /** The horizon data the terrain's tiles carry, when the planet names it: how many compass directions a vertex holds. */
+  horizon?: { directions: number };
   sites: VemlPlanetSite[];
+  /** The pictures of the whole planet it names, when it names any (planetPictures.ts). */
+  pictures?: PlanetPictures;
 }
 
 export type PlanetDescriptionResult =
@@ -76,6 +81,12 @@ export function readPlanetDescription(json: unknown, url: string): PlanetDescrip
   if (d.surface && typeof d.surface === 'object' && typeof (d.surface as { scheme?: unknown }).scheme === 'string') {
     description.surface = d.surface as PlanetDescription['surface'];
   }
+  if (d.horizon !== undefined) {
+    // One it cannot use is passed over: the terrain is then lit as a planet's without horizon data is.
+    const directions = (d.horizon as { directions?: unknown } | null)?.directions;
+    if (directions === 8 || directions === 16 || directions === 32) description.horizon = { directions };
+    else warnings.push('veml:planet:horizon-invalid');
+  }
   if (Array.isArray(d.styles)) {
     for (const s of d.styles) if (typeof s === 'string' && STYLE_NAME.test(s) && !description.styles.includes(s)) description.styles.push(s);
   }
@@ -86,6 +97,11 @@ export function readPlanetDescription(json: unknown, url: string): PlanetDescrip
       if (site) description.sites.push(site);
       else warnings.push('veml:planet:invalid-site');
     }
+  }
+  if (d.nightLights !== undefined || d.cloudMap !== undefined) {
+    const read = readPlanetPictures(d, url);
+    if (read.pictures) description.pictures = read.pictures;
+    warnings.push(...read.warnings);
   }
   return { ok: true, description, warnings };
 }

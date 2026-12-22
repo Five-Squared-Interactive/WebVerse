@@ -119,7 +119,7 @@ function routedFetch(routes: Record<string, string>) {
 
 function makeSession(
   sandboxLoader: () => Promise<SandboxModule>,
-  extra: { scriptLoadTimeoutMs?: number } = {},
+  extra: { scriptLoadTimeoutMs?: number; scriptEngineStartMs?: number } = {},
 ) {
   const engine = new NullEngine();
   const noScene = new Scene(engine);
@@ -442,5 +442,34 @@ describe('load timeout + SRI forms (#120 audit follow-up)', () => {
     expect(result.document.metadata.scripts[0]?.resolved).toBe(
       'http://worlds.example/w/scripts/one.js',
     );
+  });
+});
+
+describe('a script engine that cannot start leaves the world walkable with its scripts off', () => {
+  const routes = { 'index.veml': WORLD_40_TWO_SCRIPTS, 'one.js': 'Logging.Log("one");', 'two.js': 'Logging.Log("two");' };
+
+  it('when starting the engine fails (a page policy refusing its WebAssembly), the world still loads and says why', async () => {
+    vi.stubGlobal('fetch', routedFetch(routes).impl);
+    const module: SandboxModule = {
+      createSandbox: async () => {
+        throw new Error('Aborted(CompileError: WebAssembly.instantiate(): Refused to compile or instantiate WebAssembly module)');
+      },
+    };
+    const session = makeSession(async () => module);
+    await session.loadWorld('http://worlds.example/w/index.veml');
+    expect(session.state().loaded).toBe(true);
+    const report = session.state().scriptReport;
+    expect(report.errors.map((e) => e.message).join(' ')).toMatch(/script engine did not start.*Refused to compile/);
+    session.dispose();
+  });
+
+  it('when starting the engine never settles, the world loads once the wait is over', async () => {
+    vi.stubGlobal('fetch', routedFetch(routes).impl);
+    const module: SandboxModule = { createSandbox: () => new Promise<Sandbox>(() => {}) };
+    const session = makeSession(async () => module, { scriptEngineStartMs: 50 });
+    await session.loadWorld('http://worlds.example/w/index.veml');
+    expect(session.state().loaded).toBe(true);
+    expect(session.state().scriptReport.errors.map((e) => e.message).join(' ')).toMatch(/script engine did not start.*50 ms/);
+    session.dispose();
   });
 });

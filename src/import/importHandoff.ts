@@ -13,7 +13,11 @@
  *   world    `title` and `files`: a world folder, each file a path and
  *            bytes. Page to frame: show this world, which is already built.
  *            Frame to page: this is the world made from the models, to save
- *            or publish.
+ *            or publish. A world Blender made may also carry `blender`,
+ *            what Blender wrote, from which it can be built again.
+ *
+ * The choices that rebuild a world with the converter's options ride on
+ * the models message, with two more messages of their own: placeChoices.ts.
  *
  * A Blender file is converted in a window of its own on the frame's host
  * (blendWindow.ts), and that window speaks to the page that opened it in the
@@ -30,8 +34,10 @@
  * Each side reads a message field by field and treats it as a stranger's.
  * A world is refused unless it is exactly a world folder: every path stays
  * inside the folder, the world's document is among them, and it is no
- * bigger than a world has reason to be. Nothing else rides in either: no
- * text to show, no address, no sign-in.
+ * bigger than a world has reason to be. Nothing else rides in any of them:
+ * no text for the other side to show, no address for it to go to, no
+ * sign-in. (A door's address is the world's own content: it is written into
+ * the world's document, and goes wherever the document goes.)
  *
  * Zero imports.
  */
@@ -57,6 +63,12 @@ export interface HandoffFile {
 export interface ImportHandoff {
   title: string;
   files: HandoffFile[];
+  /**
+   * For a world Blender made: what Blender wrote, each file by its path
+   * under `/out/`. It is what the world can be built again from with no
+   * Blender (placeChoices.ts). It is not part of the world's folder.
+   */
+  blender?: HandoffFile[];
 }
 
 export interface ModelFile {
@@ -65,13 +77,43 @@ export interface ModelFile {
   bytes: Uint8Array;
 }
 
-/** A world as it is posted: the title and each file's path and bytes, nothing else of the caller's objects. */
-export function importHandoff(title: string, files: ReadonlyArray<HandoffFile>): Record<string, unknown> {
+/** A world as it is posted: the title and each file's path and bytes, and Blender's output where given; nothing else of the caller's objects. */
+export function importHandoff(title: string, files: ReadonlyArray<HandoffFile>, blender?: ReadonlyArray<HandoffFile>): Record<string, unknown> {
   return {
     [IMPORT_HANDOFF_TAG]: IMPORT_HANDOFF_VERSION,
     title: title.slice(0, MAX_TITLE_LENGTH),
     files: files.map((f) => ({ path: f.path, bytes: f.bytes })),
+    ...(blender ? { blender: blender.map((f) => ({ path: f.path, bytes: f.bytes })) } : {}),
   };
+}
+
+/** A path Blender wrote to: under `/out/`, and never a step out of it. */
+const isBlenderPath = (path: unknown): path is string =>
+  typeof path === 'string' &&
+  path.length > '/out/'.length &&
+  path.length <= MAX_PATH_LENGTH &&
+  path.startsWith('/out/') &&
+  !/[\\\u0000-\u001f]/.test(path) &&
+  path.slice(1).split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+
+/** Blender's output in `raw`, or null when it is not exactly that. Never throws. */
+export function readBlenderFiles(raw: unknown, maxFiles: number = MAX_HANDOFF_FILES, maxBytes: number = MAX_HANDOFF_BYTES): HandoffFile[] | null {
+  try {
+    if (!Array.isArray(raw) || raw.length === 0 || raw.length > maxFiles) return null;
+    const out: HandoffFile[] = [];
+    let total = 0;
+    for (const entry of raw as unknown[]) {
+      if (typeof entry !== 'object' || entry === null) return null;
+      const { path, bytes } = entry as Record<string, unknown>;
+      if (!isBlenderPath(path) || !isBytes(bytes)) return null;
+      total += bytes.byteLength;
+      if (total > maxBytes) return null;
+      out.push({ path, bytes });
+    }
+    return out;
+  } catch {
+    return null;
+  }
 }
 
 /** Model files as they are posted: each one's name and bytes, nothing else of the caller's objects. */
@@ -118,7 +160,10 @@ export function readImportHandoff(data: unknown, maxBytes: number = MAX_HANDOFF_
       if (total > maxBytes) return null;
       out.push({ path, bytes });
     }
-    return out.some((f) => f.path === WORLD_DOCUMENT) ? { title, files: out } : null;
+    if (!out.some((f) => f.path === WORLD_DOCUMENT)) return null;
+    // Blender's output is a way to build the world again, not the world: one that is not exactly that is left out.
+    const blender = fields.blender === undefined ? null : readBlenderFiles(fields.blender, MAX_HANDOFF_FILES, maxBytes - total);
+    return blender === null ? { title, files: out } : { title, files: out, blender };
   } catch {
     return null;
   }

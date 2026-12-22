@@ -235,6 +235,11 @@ export interface PlanetSystem extends Omit<PlanetView, 'anchorNow' | 'setAnchor'
    * not a planet world and gives its own.
    */
   gravity(): number;
+  /**
+   * The node the root world's entities hang under: its own axes are the world's, while the scene's follow the
+   * visitor. Whoever tells a script a place, or is told one, goes through it (worldFrame.ts).
+   */
+  worldFrame(): TransformNode;
 }
 
 export interface PlanetSystemOptions extends Omit<PlanetViewOptions, 'planet' | 'fragment' | 'body' | 'loadSite'> {
@@ -250,6 +255,11 @@ export interface PlanetSystemOptions extends Omit<PlanetViewOptions, 'planet' | 
   loadSite?: (href: string, integrity: string | undefined, parent: TransformNode) => Promise<{ dispose(): void } | undefined>;
   /** How many documents the world's includes hold now: they count against the 64 loaded documents, sites among them, a world may hold. */
   treeDocuments?: () => number;
+  /**
+   * The world's own sun (the planet profile, A world's sun and clock), read each frame: a direction of length 1
+   * toward it in the world's coordinates, or null where the world has none. Every planet is then lit from it.
+   */
+  worldSun?: () => readonly [number, number, number] | null;
   /** Test seam: makes a planet's view (default createPlanetView). */
   createView?: (o: PlanetViewOptions) => Promise<PlanetView>;
   /** Test seam: the comfort fade a link's move is made behind, `go` at its darkest (default: a black veil over the page). */
@@ -292,7 +302,7 @@ const same = (a: Rigid | undefined, b: Rigid): boolean =>
 
 export async function createPlanetSystem(o: PlanetSystemOptions): Promise<PlanetSystem> {
   const { scene, camera } = o;
-  const { root: rootWorld, spaceGravity, worldNodes, loadSite, treeDocuments, createView = createPlanetView, fade = veilFade, fragment, ...shared } = o;
+  const { root: rootWorld, spaceGravity, worldNodes, loadSite, treeDocuments, createView = createPlanetView, fade = veilFade, fragment, worldSun, ...shared } = o;
   // One budget of loaded sites for every planet, with what the world's includes already hold.
   const siteBudget = createSiteBudget(treeDocuments);
   // The root world's frame, carried about the floating origin.
@@ -490,6 +500,7 @@ export async function createPlanetSystem(o: PlanetSystemOptions): Promise<Planet
     },
     seeking: () => lookingFor !== undefined,
     flySpeed,
+    worldFrame: () => world,
     gravity() {
       if (held) return held.gravity ?? -GRAVITY_MPS2;
       return rootWorld ? 0 : (spaceGravity ?? 0);
@@ -506,6 +517,17 @@ export async function createPlanetSystem(o: PlanetSystemOptions): Promise<Planet
       const primary = planets.reduce<Planet | null>((best, p) => (!p.broken && (!best || p.planet.radius > best.planet.radius) ? p : best), null);
       const sky = primary?.view.skyNow?.() ?? null;
       for (const p of planets) p.view.setSystemSky?.(p === primary ? null : sky);
+      // The world's own sun comes before all of that: each planet is told it in its own frame, where the world has
+      // put that planet this frame, so the view needs nothing of where the origin is.
+      const sunInWorld = worldSun?.() ?? null;
+      for (const p of planets) {
+        if (!sunInWorld) {
+          p.view.setWorldSun?.(null);
+          continue;
+        }
+        const toWorld = placeOf(p).r;
+        p.view.setWorldSun?.({ sun: turn(transpose(toWorld), [sunInWorld[0], sunInWorld[1], sunInWorld[2]]), toWorld });
+      }
       // The planet that holds the visitor first: it may move the origin to them.
       held?.view.tick(deltaMs);
       for (const p of planets) p.place = placeOf(p);

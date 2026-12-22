@@ -35,6 +35,7 @@ describe('src/xr import hygiene (code-split WebXR — NFR8)', () => {
         'immersiveSession.ts',
         'vrControllerLoader.ts', // reads a controller's model into the scene; fetches the model reader when asked
         'vrControllerModels.ts', // which model a hand gets, and where it is held; Babylon-free
+        'vrControllerParts.ts', // what a gamepad says of each moving part of a controller; Babylon-free
         'vrControllerPreview.ts', // the models on a flat page, to be looked at without a headset
         'vrEntry.ts', // #426 — the Enter VR wiring, shared by main.ts and self-boot
         'vrLocomotion.ts',
@@ -45,6 +46,7 @@ describe('src/xr import hygiene (code-split WebXR — NFR8)', () => {
         'vrPointer.ts',
         'vrPointerAffordance.ts',
         'vrReload.ts', // entering VR from a WebGPU page: loads it again in WebGL2; lazy, Babylon-free
+        'vrRigFollow.ts', // the rig goes where the feet go, whatever moved them; Babylon-free
         'xrChunk.ts',
         'xrPose.ts', // a pose from the headset's coordinates to the scene's; Babylon-free, rides the chunk
         'xrSupport.ts',
@@ -133,5 +135,20 @@ describe('src/xr import hygiene (code-split WebXR — NFR8)', () => {
     };
     walk(srcRoot);
     expect(offenders).toEqual([]);
+  });
+
+  it('the headset’s code asks the engine for nothing that needs a part of it a world may not have loaded', () => {
+    // Babylon keeps a camera's forward ray, and picking through the scene, in a module that is loaded only for
+    // its side effect. A world with models happens to load it; a world of plain shapes does not, and there the
+    // call throws on every frame and the picture stops. The headset's code works a direction out from the
+    // camera's own matrix, and picks with rays it makes itself (ray.core).
+    for (const file of readdirSync(xrDir).filter((f) => f.endsWith('.ts'))) {
+      const source = readFileSync(join(xrDir, file), 'utf8')
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+        .join('\n');
+      expect(source, file).not.toMatch(/\.getForwardRay\(|\.createPickingRay\(|\.pickWithRay\(|scene\.pick\(|\.multiPick\(/);
+      expect(source, file).not.toMatch(/from '@babylonjs\/core\/Culling\/ray'/);
+    }
   });
 });

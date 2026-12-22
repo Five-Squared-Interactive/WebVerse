@@ -267,7 +267,10 @@ test.describe('sharing moving things', () => {
   });
   test.skip(!rendezvousStarted(), 'rendezvous not started in globalSetup');
 
-  test('two pages see one tram, a rider on it is carried, and a later arrival sees it where it is', async ({ browser }) => {
+  // Run alone (@alone): this test holds a follower page to its leader's path, so it measures how fast a page keeps
+  // up. Beside a second worker opening a fresh page every second or two, the newest page here lost the processor
+  // (17 frames where the lead drew 109, gaps over a second) and the test measured the neighbour, not the sharing.
+  test('two pages see one tram, a rider on it is carried, and a later arrival sees it where it is', { tag: '@alone' }, async ({ browser }) => {
     const a = await open(browser);
     // Started apart, so each page's own script would put the tram in a different place.
     await a.waitForTimeout(2500);

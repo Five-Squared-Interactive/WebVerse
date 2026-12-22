@@ -17,6 +17,8 @@
  *  - `decideOpen`: whether a world's request to go elsewhere moves the
  *    visitor, asks them first, or is dropped.
  *  - `trueAddress`: which addresses a frame may have the page show.
+ *  - `frameAllowFor`: what a world's frame may ask of the device, and
+ *    whether it may reach the visitor's own machine or network.
  *
  * No DOM; the page itself is outerPage.ts.
  */
@@ -24,6 +26,7 @@ import { MAX_ADDRESS_LENGTH, frameMessageSize, readFrameMessage, type FrameMessa
 import { sourceOf } from '../frame/frameSource';
 import { formatWorldUrlHash, parseWorldUrlHash } from '../navigation/worldUrlHash';
 import { messageLimiter, type MessageLimiter } from '../scene/htmlMessageLimit';
+import { addressSpaceOfUrl } from '../net/addressSpace';
 
 /**
  * The `<meta name>` the host page names its frame address under:
@@ -107,6 +110,41 @@ export function readBlenderAddress(
 export const FRESH_PER_MINUTE = 20;
 /** What a world frame is allowed of the device. */
 export const FRAME_ALLOW = 'fullscreen; gamepad; xr-spatial-tracking';
+
+export { addressSpaceOf, type AddressSpace } from '../net/addressSpace';
+
+/**
+ * The `allow` attribute for the frame of the world at `worldUrl`. A world on
+ * this machine may also reach this machine (`loopback-network`), and a world
+ * on the visitor's network that network (`local-network`); a world on a
+ * public address gets neither, so it cannot reach into the visitor's network
+ * because the visitor allowed it for another world. Each is granted alone,
+ * never as the combined `local-network-access`, which grants both.
+ *
+ * The browser reads `allow` when it makes the frame's document, so a frame
+ * keeps the grant it was made with: a world on another source gets a new
+ * frame, and with it the grant for its own address.
+ */
+export function frameAllowFor(worldUrl: string): string {
+  const space = addressSpaceOfUrl(worldUrl);
+  if (space === 'loopback') return `${FRAME_ALLOW}; loopback-network`;
+  if (space === 'local') return `${FRAME_ALLOW}; local-network`;
+  return FRAME_ALLOW;
+}
+
+/**
+ * Whether a world opened at `opened` whose document really came from
+ * `landed` (after any redirect) may run in the frame made for `opened`: only
+ * when both are in the same address space, since that frame's grant was
+ * worked out from `opened`. A local address that redirects to a public world
+ * would otherwise run that world with the local grant, and a public address
+ * that redirects to a local one would run it with none.
+ */
+export function landsInSameSpace(opened: string, landed: string): boolean {
+  const from = addressSpaceOfUrl(opened);
+  const to = addressSpaceOfUrl(landed);
+  return from !== undefined && to !== undefined && from === to;
+}
 /**
  * How much a frame may say in a second. A frame reports a few steps per load
  * and asks to leave at most as often as a visitor uses a door; thirty
@@ -391,10 +429,11 @@ export function placeLink(pageHref: string, world: string | null): string {
  * are somewhere new: `entered`, the place is there to click; `walked`, they
  * have already clicked into this frame once and know. Not while something
  * of the page's own is open and wants the pointer (`busy`), and not for a
- * thumb, which looks around without clicking anything.
+ * thumb, which looks around without clicking anything. Not in a world that
+ * has taken the pointer (`worldPointer`), where a click looks around nothing.
  */
-export function showsLookCue(now: { entered: boolean; walked: boolean; touch: boolean; busy: boolean }): boolean {
-  return now.entered && !now.walked && !now.touch && !now.busy;
+export function showsLookCue(now: { entered: boolean; walked: boolean; touch: boolean; busy: boolean; worldPointer?: boolean }): boolean {
+  return now.entered && !now.walked && !now.touch && !now.busy && now.worldPointer !== true;
 }
 
 /**

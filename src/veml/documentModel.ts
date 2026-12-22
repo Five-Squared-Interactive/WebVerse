@@ -166,6 +166,8 @@ export interface VemlEntityBase {
    * declares the profile loads. Present only for such a world.
    */
   vehicleCar?: { attributes: Record<string, string> };
+  /** The `marks` profile's lines, sets of points and labels this entity carries (profiles/marks.md), as written; present only where the profile is declared. */
+  marks?: VemlMark[];
   placementSockets: VemlPlacementSocket[];
   /** VEML 3.1 — presence makes the entity a portal. */
   link?: VemlLink;
@@ -336,6 +338,8 @@ export interface VemlHtmlEntity extends VemlEntityBase {
   type: 'html';
   url?: VemlResourceRef;
   onMessage?: string;
+  /** §4.6: the rectangle of the view the surface is drawn in (left, top, width, height as fractions); absent in the world. */
+  screen?: readonly [number, number, number, number];
 }
 
 export interface VemlCharacterEntity extends VemlEntityBase {
@@ -680,7 +684,15 @@ export interface VemlEnvironment {
   fog?: VemlFog;
   /** The `fog` profile's volumes placed in `environment`, in the world frame. */
   fogVolumes?: VemlFogVolume[];
+  /** The `marks` profile's elements placed in `environment`, in the world's own coordinates. */
+  marks?: VemlMark[];
   entities: VemlEntity[];
+}
+
+/** A `marks:line`, `marks:points` or `marks:label` element as written: the marks chunk reads its attributes. */
+export interface VemlMark {
+  kind: 'line' | 'points' | 'label';
+  attributes: Record<string, string>;
 }
 
 /** `fog:fog`, the world's fog, in the profile's units. */

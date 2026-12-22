@@ -1,0 +1,22 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0"
+      xmlns:planet="http://www.fivesqd.com/schemas/veml/4.0/profiles/planet"
+      xmlns:hints="http://www.fivesqd.com/schemas/veml/4.0/profiles/client-hints"
+      version="4.0">
+  <metadata>
+    <title>Sun, clock and sunlight sample</title>
+    <script src="world.js"/>
+    <profile>planet</profile>
+    <profile>client-hints</profile>
+  </metadata>
+  <environment>
+    <background color="#000000ff"/>
+    <planet:planet src="planet.json" radius="25000" reach="25000" spawn="0,0" day-length="1200" time="12"/>
+    <hints:hints><hints:planet air="9000" clouds="0.4"/></hints:hints>
+    <primitive id="lit" tag="lit" shape="cube" color="#e0e0e0ff">
+      <transform><position x="25002" y="8" z="-2"/><scale x="1.5" y="1.5" z="1.5"/></transform>
+    </primitive>
+    <primitive id="dimmed" tag="dimmed" shape="cube" color="#e0e0e0ff">
+      <transform><position x="25002" y="8" z="2"/><scale x="1.5" y="1.5" z="1.5"/></transform>
+    </primitive>
+  </environment>
+</veml>

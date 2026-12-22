@@ -1,0 +1,19 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata>
+    <title>A sun the script makes</title>
+    <script src="world.js"/>
+  </metadata>
+  <environment>
+    <background color="#101420ff"/>
+    <entry-point id="default"><position x="0" y="0" z="6"/></entry-point>
+    <primitive tag="floor" shape="plane" color="#808080ff">
+      <transform><scale x="30" y="1" z="30"/></transform>
+    </primitive>
+    <primitive id="lit" tag="lit" shape="cube" color="#e0e0e0ff">
+      <transform><position x="-1.5" y="0.75" z="0"/><scale x="1.5" y="1.5" z="1.5"/></transform>
+    </primitive>
+    <primitive id="dimmed" tag="dimmed" shape="cube" color="#e0e0e0ff">
+      <transform><position x="1.5" y="0.75" z="0"/><scale x="1.5" y="1.5" z="1.5"/></transform>
+    </primitive>
+  </environment>
+</veml>

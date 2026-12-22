@@ -214,6 +214,92 @@ describe('the colour grade and focus pass', () => {
     engine.dispose();
   });
 
+  /**
+   * A pass ahead of the grade, the one the scene is drawn into: its target drawn with `targetSamples`, holding a depth
+   * texture drawn with `depthSamples`, or none. Giving it a depth is counted, not done.
+   */
+  const firstPass = (engine: NullEngine, camera: FreeCamera, targetSamples: number, depthSamples: number | null) => {
+    const first = new PostProcess('first', 'planetGradeFocus', { camera, engine });
+    const depth = depthSamples === null ? null : { width: 640, height: 360, samples: depthSamples };
+    const given: unknown[][] = [];
+    const target = { width: 640, height: 360, samples: targetSamples, depthStencilTexture: depth, createDepthStencilTexture: (...args: unknown[]) => void given.push(args) };
+    Object.defineProperty(first, 'inputTexture', { configurable: true, get: () => target });
+    return { first, depth, given };
+  };
+  /** The engine's one-texel targets, as the null engine makes no depth textures: each records the depth it is given. */
+  const recordTargets = (engine: NullEngine) => {
+    const made: { size: { width: number; height: number }; depthArgs: unknown[][]; disposed: number }[] = [];
+    engine.createRenderTargetTexture = ((size: { width: number; height: number }) => {
+      const record = { size, depthArgs: [] as unknown[][], disposed: 0 };
+      made.push(record);
+      const target = {
+        depthStencilTexture: null as Bound,
+        createDepthStencilTexture: (...args: unknown[]) => {
+          record.depthArgs.push(args);
+          target.depthStencilTexture = { width: size.width, height: size.height };
+        },
+        dispose: () => void record.disposed++,
+      };
+      return target;
+    }) as never;
+    return made;
+  };
+
+  it('reads the scene’s depth from a first pass drawn with one sample, and focuses with it', async () => {
+    const { engine, camera, look, applied } = await setUp();
+    const { first, depth } = firstPass(engine, camera, 1, 1);
+    look.update({ grade: null, focus: { strength: 0.5, distanceM: 900 } });
+    const { floats, textures } = applied();
+    expect(textures.depthSampler).toBe(depth);
+    expect(floats.focusStrength).toBe(0.5);
+    first.dispose(camera);
+    look.dispose();
+    engine.dispose();
+  });
+
+  it('gives a first pass drawn with one sample a depth texture where it has none, and a multisampled one none', async () => {
+    const { engine, scene, camera, look } = await setUp();
+    const single = firstPass(engine, camera, 1, null);
+    look.update({ grade: null, focus: { strength: 0.5, distanceM: 900 } });
+    scene.onBeforeCameraRenderObservable.notifyObservers(camera);
+    single.first.onActivateObservable.notifyObservers(camera);
+    expect(single.given.length).toBe(1);
+    single.first.dispose(camera);
+    const multi = firstPass(engine, camera, 4, null);
+    scene.onBeforeCameraRenderObservable.notifyObservers(camera);
+    multi.first.onActivateObservable.notifyObservers(camera);
+    // Its scene is drawn into the multisampled buffer, never into a depth texture given to it.
+    expect(multi.given).toEqual([]);
+    multi.first.dispose(camera);
+    look.dispose();
+    engine.dispose();
+  });
+
+  for (const [engineName, depthSamples] of [['WebGPU', 4], ['WebGL2', 1], ['WebGL2, before any depth', null]] as const) {
+    it(`never binds a multisampled first pass’s depth (${engineName}): a one-texel depth stands in, and nothing is focused`, async () => {
+      // WebGPU makes a multisampled target's depth texture in a plain float format, which the depth input refuses;
+      // on WebGL2 the target's scene depth stays in its multisampled buffer, so a depth texture there is never drawn.
+      const { engine, camera, look, applied } = await setUp();
+      const made = recordTargets(engine);
+      const { first, depth } = firstPass(engine, camera, 4, depthSamples);
+      look.update({ grade: null, focus: { strength: 0.5, distanceM: 900 } });
+      const { floats, textures } = applied();
+      const stand = textures.depthSampler;
+      expect(stand).toBeTruthy();
+      expect(stand).not.toBe(depth);
+      expect([stand!.width, stand!.height]).toEqual([1, 1]);
+      expect(floats.focusStrength).toBe(0);
+      // The same stand-in each frame, made once: one sample, a 32-bit float depth.
+      expect(applied().textures.depthSampler).toBe(stand);
+      expect(made.map((m) => m.size)).toEqual([{ width: 1, height: 1 }]);
+      expect(made[0]!.depthArgs).toEqual([[0, false, false, 1, 14]]);
+      first.dispose(camera);
+      look.dispose();
+      expect(made[0]!.disposed).toBe(1);
+      engine.dispose();
+    });
+  }
+
   it('is given back whole', async () => {
     const { engine, scene, look, names, settle } = await setUp();
     const observers = scene.onBeforeCameraRenderObservable.observers.length;

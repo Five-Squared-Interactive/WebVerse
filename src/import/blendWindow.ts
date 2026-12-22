@@ -391,7 +391,17 @@ export async function handBackWorld(win: { opener: unknown }, kept: Kept, now: n
     }
     files.push({ path: each.path, bytes });
   }
-  opener.postMessage(importHandoff(opened.title, files), note.origin);
+  // What Blender wrote, where it is all still kept: the world goes without it otherwise, and simply cannot be rebuilt.
+  const blender: HandoffFile[] = [];
+  for (const each of opened.blender ?? []) {
+    const bytes = await store.get(each.url);
+    if (bytes === null) {
+      blender.length = 0;
+      break;
+    }
+    blender.push({ path: each.path, bytes });
+  }
+  opener.postMessage(importHandoff(opened.title, files, blender.length > 0 ? blender : undefined), note.origin);
   await store.clear?.();
   return 'sent';
 }

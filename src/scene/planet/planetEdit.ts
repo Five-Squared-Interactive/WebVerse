@@ -22,6 +22,7 @@
  */
 
 import { resolveWorldUri } from '../../veml/uriResolve';
+import { readJsonWithin, vouchingOf, VOUCHING_MAX_BYTES, VOUCHING_WAIT_MS, type Vouching } from '../../net/vouching';
 
 export interface PlanetEditArea {
   /** The region drawn in the area, as the planet's changes name it. */
@@ -102,21 +103,21 @@ const isWakeRoute = (url: string, region: string): boolean => {
 export const PLANET_WRITES = '/.well-known/planet-writes.json';
 
 /**
- * Whether the planet's write origin vouches for this description: it lists
- * the description's address among those it takes edits for. Without it a
- * description could copy another planet's issuer, client and write origin,
- * and have its visitors edit that planet in their own names.
+ * What the planet's write origin says of this description and of the world document that names it
+ * (net/vouching.ts). It must list both. Without the description, a description could copy another planet's
+ * issuer, client and write origin, and have its visitors edit that planet in their own names. Without the
+ * document, any world could name the honest description itself and do the same. The file is read within a time
+ * and a size: a write origin that never answers, or answers without end, vouches for nothing.
  */
-export async function writesVouched(edit: Pick<PlanetEditInfo, 'writeOrigin' | 'description'>, fetchImpl: (url: string) => Promise<Response>): Promise<boolean> {
-  if (!edit.writeOrigin) return false;
-  try {
-    const res = await fetchImpl(`${edit.writeOrigin}${PLANET_WRITES}`);
-    if (!res.ok) return false;
-    const listed = ((await res.json()) as { descriptions?: unknown }).descriptions;
-    return Array.isArray(listed) && listed.includes(edit.description);
-  } catch {
-    return false;
-  }
+export async function writesVouchedAs(edit: Pick<PlanetEditInfo, 'writeOrigin' | 'description'>, fetchImpl: (url: string, init?: RequestInit) => Promise<Response>, documentUrl: string): Promise<Vouching> {
+  if (!edit.writeOrigin) return 'description-unlisted';
+  const res = await readJsonWithin(fetchImpl, `${edit.writeOrigin}${PLANET_WRITES}`, {}, VOUCHING_WAIT_MS, VOUCHING_MAX_BYTES);
+  return res?.ok ? vouchingOf(res.body, edit.description, documentUrl) : 'description-unlisted';
+}
+
+/** Whether the planet's write origin vouches for this description and this document together. */
+export async function writesVouched(edit: Pick<PlanetEditInfo, 'writeOrigin' | 'description'>, fetchImpl: (url: string, init?: RequestInit) => Promise<Response>, documentUrl: string): Promise<boolean> {
+  return (await writesVouchedAs(edit, fetchImpl, documentUrl)) === 'vouched';
 }
 
 /** What the planet's description offers for editing; undefined where it offers none. */

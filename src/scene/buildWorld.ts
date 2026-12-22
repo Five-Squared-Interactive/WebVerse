@@ -48,6 +48,7 @@ import type {
   VemlWaterBody,
   VemlWaterEntity,
   VemlFogVolume,
+  VemlMark,
 } from '../veml/documentModel';
 import { VEML_PRIMITIVE_TYPES, VEML_QUALITY_LEVELS, type VemlQualityLevel } from '../veml/documentModel';
 import { firstNonEmptyLevel, selectLodLevel } from './lodSelect';
@@ -91,6 +92,8 @@ const DECLARED_BOUNDS_TOLERANCE = 1.25;
 export interface BuildWorldOptions {
   /** The fog profile's volumes an entity carries, with the node they go under; once per entity. */
   onFogVolumes?: (volumes: readonly VemlFogVolume[], node: TransformNode) => void;
+  /** The marks profile's elements an entity carries, with the node they go with; once per entity. */
+  onMarks?: (marks: readonly VemlMark[], node: TransformNode) => void;
   /** Asset progress listener (the loading-panel contract — see loadProgress.ts). */
   onProgress?: WorldLoadProgressListener;
   fetchImpl?: typeof fetch;
@@ -166,6 +169,12 @@ export interface BuildWorldOptions {
    * document's (§6.2), composed into a world that is already standing.
    */
   rootEntities?: readonly VemlEntity[];
+  /**
+   * The entities belong to another document than the root world's (an include, §6.2): each is registered as
+   * included. The root world's own prototype instances, placements and lod levels are built through
+   * `rootEntities` too, and are not.
+   */
+  included?: boolean;
   /** The node the top-level entities hang from; null (the default) is the scene root. */
   rootParent?: TransformNode | null;
   /**
@@ -374,11 +383,14 @@ export async function buildWorld(
     // §4.1: what this entity states about being solid goes with each thing registered for it.
     // The fog profile's volumes it carries go under the first node registered for it, so they go where it goes.
     const register = (spec: RegisterEntitySpec): RegisteredEntity => {
-      if (entity.fogVolumes && spec.rootNode && !volumesPlaced.has(entity)) {
+      if ((entity.fogVolumes || entity.marks) && spec.rootNode && !volumesPlaced.has(entity)) {
         volumesPlaced.add(entity);
-        options.onFogVolumes?.(entity.fogVolumes, spec.rootNode);
+        if (entity.fogVolumes) options.onFogVolumes?.(entity.fogVolumes, spec.rootNode);
+        if (entity.marks) options.onMarks?.(entity.marks, spec.rootNode);
       }
-      return registry.register(entity.solid === undefined ? spec : { ...spec, solid: entity.solid });
+      // An included document's entities are marked as its, so the root world's scripts do not take them for their own.
+      const own = options.included ? { ...spec, included: true } : spec;
+      return registry.register(entity.solid === undefined ? own : { ...own, solid: entity.solid });
     };
 
     const isPrimitive = PRIMITIVE_TYPE_SET.has(type);
@@ -646,9 +658,13 @@ export async function buildWorld(
         log.warn(`[webverse] html '${tag}': ${htmlEntity.url.resolved} ${OWN_ORIGIN_REFUSED}`);
         continue;
       }
-      const built = options.htmlHost
-        ? createHtmlSurface(htmlEntity, scene, options.htmlHost)
-        : createHtmlQuad(htmlEntity, scene);
+      // Only the root world draws on the visitor's view: an included document's page on the screen is not shown,
+      // and its frame is never made, so its page is never loaded.
+      const offView = options.included === true && htmlEntity.screen !== undefined;
+      const framed = options.htmlHost !== undefined && !offView;
+      const built = framed ? createHtmlSurface(htmlEntity, scene, options.htmlHost!) : createHtmlQuad(htmlEntity, scene);
+      // A surface on the screen has no place in the world, so its quad is not drawn.
+      if (htmlEntity.screen) built.mesh.isVisible = false;
       const applied = applyVemlTransform(built.mesh, entity.transform, {
         allowScale: true,
         allowSize: true,
@@ -661,9 +677,9 @@ export async function buildWorld(
       // NO `meshes` → not walkable; the quad + material own disposal (the
       // surface removes its iframe when the quad disposes).
       register({ id: entity.id, tag, type, rootNode: built.mesh, materials: [built.material] });
-      if (options.htmlHost) {
+      if (framed) {
         options.onHtmlBuilt?.(built as HtmlSurface);
-      } else {
+      } else if (!offView) {
         capabilities.register({ feature: type, kind: 'degraded', tag, reason: HTML_NO_DOM_REASON });
         log.warn(`[webverse] capability gap: 'html' entity (tag '${tag}') ${HTML_NO_DOM_REASON} — quad only`);
       }
@@ -780,17 +796,24 @@ export async function buildWorld(
           if (assetLights.length > 0) {
             if (first) options.onAssetLights?.(assetLights.length);
             // A glb light carries no shadow flag (glTF has none), so the
-            // world's sun is taken as the author saw it: a directional light
-            // from the asset casts shadows, and the rig keeps it to one per
-            // world. Spot and point lights from a glb cast none — a cost the
-            // author cannot bound from Blender.
+            // world's sun is taken as the author saw it: the brightest
+            // directional light of the asset casts shadows, and the rig keeps
+            // it to one per world; a dimmer one beside it is the author's fill
+            // and lights without casting. The asset's first spot light is
+            // offered too, and the rig keeps spot lights from models to one per
+            // world. Point lights from a glb cast none: a six-face map costs
+            // more than it shows, and the author cannot bound it from Blender.
             if (options.shadows) {
               const rig = options.shadows;
               const offer = async (): Promise<void> => {
-                for (const light of assetLights) {
-                  if (light.getClassName() !== 'DirectionalLight' || light.isDisposed()) continue;
-                  await rig.attach(light, light.name.length > 0 ? light.name : tag);
-                }
+                const live = assetLights.filter((l) => !l.isDisposed());
+                const named = (l: (typeof live)[number]): string => (l.name.length > 0 ? l.name : tag);
+                const sun = live
+                  .filter((l) => l.getClassName() === 'DirectionalLight')
+                  .reduce<(typeof live)[number] | undefined>((best, l) => (best === undefined || l.intensity > best.intensity ? l : best), undefined);
+                if (sun) await rig.attach(sun, named(sun));
+                const spot = live.find((l) => l.getClassName() === 'SpotLight');
+                if (spot && !spot.isDisposed()) await rig.attach(spot, named(spot), { fromAsset: true, quiet: true });
               };
               // A file taking another's place asks once the old sun is gone: until then the old sun holds the world's one generator.
               if (first) await offer();

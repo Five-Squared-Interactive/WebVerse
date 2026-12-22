@@ -31,6 +31,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { materialArrivals } from './materialArrivals';
 import { isAway, takePlugin } from './awayMaterials';
 import { SWAY_FLUTTER_FLOOR, SWAY_GUSTS, SWAY_LEAVES, SWAY_PLANT, SWAY_SIDE_SPREAD, SWAY_SPREAD, f, type SwayHandle, type SwayKind, type SwayState } from './sway';
+import { drawOrigin } from '../drawOrigin';
 
 /** Every input the sway takes, in both languages. */
 export const SWAY_UNIFORMS = ['swayOrigin', 'swayWind', 'swaySide', 'swayStrength', 'swayPhase', 'swayGust'] as const;
@@ -235,14 +236,16 @@ class SwayPlugin extends MaterialPluginBase {
     };
   }
 
-  override bindForSubMesh(ubo: UniformBuffer): void {
+  override bindForSubMesh(ubo: UniformBuffer, scene: Scene): void {
     if (!this._isEnabled) return;
     const s = this.state.now;
     if (!s) {
       ubo.updateFloat('swayStrength', 0);
       return;
     }
-    ubo.updateFloat3('swayOrigin', s.origin[0], s.origin[1], s.origin[2]);
+    // Where the gusts are counted from, itself counted from where the scene is drawn about, as each vertex is.
+    const about = drawOrigin(scene);
+    ubo.updateFloat3('swayOrigin', s.origin[0] - about.x, s.origin[1] - about.y, s.origin[2] - about.z);
     ubo.updateFloat3('swayWind', s.wind[0], s.wind[1], s.wind[2]);
     ubo.updateFloat3('swaySide', s.side[0], s.side[1], s.side[2]);
     ubo.updateFloat('swayStrength', s.strength);

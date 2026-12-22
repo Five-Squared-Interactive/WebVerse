@@ -454,6 +454,7 @@ export const WORLD_API_PRELUDE = `
 
   // ==================== Time (rides the callback-registry timer plumbing) ====================
   var intervalIds = Object.create(null); // uuid-string -> host timerId (own-prop-guarded)
+  var frameIds = Object.create(null); // uuid-string -> host frame-callback id (own-prop-guarded)
   function toMs(seconds) {
     var s = Number(seconds);
     if (!isFinite(s) || s < 0) s = 0;
@@ -493,6 +494,41 @@ export const WORLD_API_PRELUDE = `
       if (cbId === 0) return false;
       G.__scheduleTimer('timeout', cbId, 0);
       return true;
+    },
+    // OnFrame(function) -> UUID, or null when refused (script interface §2.1). The callback gets the frame's step in
+    // seconds, once for every frame drawn. A closure or a function's NAME, as for SetInterval.
+    OnFrame: function (fn) {
+      var cbId = G.__cb.store(fn);
+      if (cbId === 0) return null;
+      var frameId = G.__onFrame(cbId);
+      if (!frameId) {
+        G.__cb.release(cbId);
+        return null;
+      }
+      var uuid = UUID.NewUUID();
+      frameIds[uuid.ToString()] = frameId;
+      return uuid;
+    },
+    // StopOnFrame(id) — a UUID or its string form; false for one that is not running.
+    StopOnFrame: function (id) {
+      var key = (id && typeof id.ToString === 'function') ? id.ToString() : String(id);
+      if (!hasOwn.call(frameIds, key)) return false;
+      var stopped = G.__stopOnFrame(frameIds[key]) === true;
+      delete frameIds[key];
+      return stopped;
+    },
+    // SetWorldClock(time, rate) — the world's time in seconds now, and its seconds per second of the visitor's (1 if
+    // left out; 0 holds it, negative runs it backward). SetWorldClock(null) gives the clock back (script interface §2.2).
+    SetWorldClock: function (time, rate) {
+      if (time === null) return G.__timeSetWorldClock(null, 1) === true;
+      if (rate === undefined) rate = 1;
+      if (typeof time !== 'number' || typeof rate !== 'number' || !isFinite(time) || !isFinite(rate)) return false;
+      return G.__timeSetWorldClock(time, rate) === true;
+    },
+    // GetWorldClock() -> { time, rate } as of this call, or null where the world has set none.
+    GetWorldClock: function () {
+      var c = G.__timeGetWorldClock();
+      return c ? { time: c.time, rate: c.rate } : null;
     }
   };
 
@@ -721,6 +757,51 @@ export const WORLD_API_PRELUDE = `
     return s === undefined ? null : s;
   };
 
+  // ---- BaseEntity sunlight (script interface §2.2): the share of the sun's direct light that reaches it, 0 to 1 ----
+  BaseEntity.prototype.SetSunlight = function (share) {
+    if (typeof share !== 'number' || !isFinite(share)) return false;
+    return G.__entitySetSunlight(this._id, share < 0 ? 0 : share > 1 ? 1 : share) === true;
+  };
+  BaseEntity.prototype.GetSunlight = function () {
+    var s = G.__entityGetSunlight(this._id);
+    return typeof s === 'number' ? s : null;
+  };
+
+  // ---- BaseEntity model nodes (script interface §2.3): the parts of its model, moved by name ----
+  BaseEntity.prototype.GetNodeNames = function () {
+    return G.__entityGetNodeNames(this._id) || [];
+  };
+  BaseEntity.prototype.GetNodeTransform = function (name) {
+    var t = typeof name === 'string' ? G.__entityGetNodeTransform(this._id, name) : null;
+    if (!t || !t.position || !t.rotation) return null;
+    return { position: new Vector3(t.position.x, t.position.y, t.position.z), rotation: new Quaternion(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w) };
+  };
+  BaseEntity.prototype.SetNodeTransform = function (name, position, rotation) {
+    if (typeof name !== 'string') return false;
+    var p = position == null ? null : { x: position.x, y: position.y, z: position.z };
+    var r = rotation == null ? null : { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w };
+    return G.__entitySetNodeTransform(this._id, name, p, r) === true;
+  };
+  // Whether a part is shown, and its glow: the colour its surface gives off and how many times over.
+  BaseEntity.prototype.GetNodeVisible = function (name) {
+    var v = typeof name === 'string' ? G.__entityGetNodeVisible(this._id, name) : null;
+    return typeof v === 'boolean' ? v : null;
+  };
+  BaseEntity.prototype.SetNodeVisible = function (name, visible) {
+    if (typeof name !== 'string' || typeof visible !== 'boolean') return false;
+    return G.__entitySetNodeVisible(this._id, name, visible) === true;
+  };
+  BaseEntity.prototype.GetNodeEmissive = function (name) {
+    var e = typeof name === 'string' ? G.__entityGetNodeEmissive(this._id, name) : null;
+    if (!e || !e.color) return null;
+    return { color: new Color(e.color.r, e.color.g, e.color.b, 1), strength: e.strength };
+  };
+  BaseEntity.prototype.SetNodeEmissive = function (name, color, strength) {
+    if (typeof name !== 'string') return false;
+    var c = color == null ? null : { r: color.r, g: color.g, b: color.b };
+    return G.__entitySetNodeEmissive(this._id, name, c, strength == null ? null : strength) === true;
+  };
+
   // ---- BaseEntity sounds: the ones its model carries, by name or all at once ----
   BaseEntity.prototype.GetSoundNames = function () {
     return G.__entityGetSoundNames(this._id) || [];
@@ -770,6 +851,43 @@ export const WORLD_API_PRELUDE = `
   // UI methods), so it lives here.
   BaseEntity.prototype.PlaceCameraOn = function () {
     return G.__entityPlaceCameraOn(this._id);
+  };
+  // ---- PostMessage: the world's message to an html entity's page ----
+  // The page receives a copy of the plain data as a message event; false for
+  // an entity that is not an html entity of this document.
+  BaseEntity.prototype.PostMessage = function (data) {
+    return G.__htmlPostMessage(this._id, data === undefined ? null : data);
+  };
+  // ---- SetScreen / GetScreen: an html entity's page on the visitor's view ----
+  // A rectangle is [left, top, width, height] in fractions of the view; null
+  // returns the page to the world. False and null for any other entity.
+  BaseEntity.prototype.SetScreen = function (rect) {
+    return G.__htmlSetScreen(this._id, rect == null ? null : rect);
+  };
+  BaseEntity.prototype.GetScreen = function () {
+    var rect = G.__htmlGetScreen(this._id);
+    return rect == null ? null : rect;
+  };
+  function HTMLEntity(id) { BaseEntity.call(this, id); }
+  HTMLEntity.prototype = Object.create(BaseEntity.prototype);
+  HTMLEntity.prototype.constructor = HTMLEntity;
+  // Create(options): a new html entity, made as a document's own is. Only the
+  // named options cross, as plain data; the host decides everything else.
+  HTMLEntity.Create = function (options) {
+    if (!options || typeof options !== 'object') return null;
+    var o = {};
+    if (typeof options.url === 'string') o.url = options.url;
+    if (options.screen != null) o.screen = options.screen;
+    if (options.passThrough != null) o.passThrough = options.passThrough;
+    if (typeof options.tag === 'string') o.tag = options.tag;
+    if (typeof options.id === 'string') o.id = options.id;
+    if (typeof options.onMessage === 'string') o.onMessage = options.onMessage;
+    if (options.position) o.position = { x: options.position.x, y: options.position.y, z: options.position.z };
+    if (options.rotation) o.rotation = { x: options.rotation.x, y: options.rotation.y, z: options.rotation.z, w: options.rotation.w };
+    if (options.size) o.size = { x: options.size.x, y: options.size.y, z: options.size.z };
+    if (options.parent && options.parent._id != null) o.parent = options.parent._id;
+    var id = G.__htmlCreate(o);
+    return typeof id === 'string' ? wrapEntity(id) : null;
   };
   // ---- CharacterEntity Move/Jump/SetPhysicalProperties/GetPhysicalProperties ----
   // On BaseEntity.prototype (handle-as-id — every onLoaded/lookup handle is
@@ -828,6 +946,27 @@ export const WORLD_API_PRELUDE = `
     return G.__lightSetProperties(this._id, spec);
   };
 
+  // ---- SetLitEntities / GetLitEntities: a light a script made, limited to chosen entities ----
+  // A list of entities: the light lights those and the entities under them, and nothing else. null: no limit.
+  BaseEntity.prototype.SetLitEntities = function (entities) {
+    if (entities == null) return G.__lightSetLit(this._id, null) === true;
+    if (!Array.isArray(entities)) return false;
+    var ids = [];
+    for (var i = 0; i < entities.length; i++) {
+      var e = entities[i];
+      if (!e || typeof e !== 'object' || typeof e._id !== 'string') return false;
+      ids.push(e._id);
+    }
+    return G.__lightSetLit(this._id, ids) === true;
+  };
+  BaseEntity.prototype.GetLitEntities = function () {
+    var ids = G.__lightGetLit(this._id);
+    if (!Array.isArray(ids)) return null;
+    var out = [];
+    for (var i = 0; i < ids.length; i++) out.push(new BaseEntity(ids[i]));
+    return out;
+  };
+
   function wrapEntity(id) { return new BaseEntity(id); }
 
   // Named-function-string (the legacy World API convention) OR closure callback
@@ -847,7 +986,7 @@ export const WORLD_API_PRELUDE = `
   // settled guard) so a create leaks NEITHER __cb id intra-world; a sync-null
   // return releases both. When onError is absent (the sync Create path) behavior is
   // unchanged — the host fires onLoaded on both success and failure.
-  function doCreate(spec, onLoaded, onError) {
+  function doCreate(spec, onLoaded, onError, make) {
     var handle = null;
     var settled = false;
     var loadedCbId = 0;
@@ -866,7 +1005,7 @@ export const WORLD_API_PRELUDE = `
         onError(msg);
       });
     }
-    var id = G.__entityCreate(spec, loadedCbId, errorCbId);
+    var id = make ? make(spec, loadedCbId) : G.__entityCreate(spec, loadedCbId, errorCbId);
     if (id == null) {
       if (loadedCbId) G.__cb.release(loadedCbId);
       if (errorCbId) G.__cb.release(errorCbId);
@@ -994,6 +1133,114 @@ export const WORLD_API_PRELUDE = `
   MeshEntity.CreateTetrahedron = primFactory('tetrahedronmesh');
   MeshEntity.CreatePrism = primFactory('prismmesh');
   MeshEntity.CreateArch = primFactory('archmesh');
+
+  // ---- A grid a script fills (script interface §2.6) ----
+  // A Float32Array crosses as its buffer, where in the buffer it starts and
+  // how many numbers it holds: the host reads the bytes where they lie.
+  // Anything else crosses as nothing, and the host refuses it.
+  function floatsArg(a) { return a instanceof Float32Array ? [a.buffer, a.byteOffset, a.length] : [null, 0, 0]; }
+  // CreateGrid(parent, { columns, rows, positions, shade?, color? }, position, rotation, id?, onLoaded?)
+  MeshEntity.CreateGrid = function (parent, grid, position, rotation, id, onLoaded) {
+    var g = grid && typeof grid === 'object' ? grid : null;
+    var places = floatsArg(g && g.positions);
+    var shadeGiven = !!g && g.shade != null;
+    var shade = floatsArg(g && g.shade);
+    var spec = g && {
+      parentId: parentId(parent), position: position, rotation: rotation, id: orNullId(id),
+      columns: g.columns, rows: g.rows, color: g.color ? { r: g.color.r, g: g.color.g, b: g.color.b } : null
+    };
+    return doCreate(spec, onLoaded, null, function (s, loadedCbId) {
+      return G.__gridCreate(s, loadedCbId, places[0], places[1], places[2], shadeGiven, shade[0], shade[1], shade[2]);
+    });
+  };
+  BaseEntity.prototype.SetGridPositions = function (positions) {
+    var a = floatsArg(positions);
+    return G.__gridSetPositions(this._id, a[0], a[1], a[2]) === true;
+  };
+  BaseEntity.prototype.SetGridShade = function (shade) {
+    var a = floatsArg(shade);
+    return G.__gridSetShade(this._id, a[0], a[1], a[2]) === true;
+  };
+  // Filled from the world's own server: the script gives a plugin and the
+  // name of its data, and hears true or false. The bytes never come here.
+  function gridFillFrom(entity, which, plugin, name, a, b, c) {
+    return new Promise(function (resolve) {
+      var cbId = G.__cb.store(function (filled) { resolve(filled === true); });
+      if (G.__gridFillFrom(entity._id, which, plugin, name, cbId, a === undefined ? null : a, b === undefined ? null : b, c === undefined ? null : c) !== true) {
+        G.__cb.release(cbId);
+        resolve(false);
+      }
+    });
+  }
+  BaseEntity.prototype.SetGridPositionsFrom = function (plugin, name) { return gridFillFrom(this, 'positions', plugin, name); };
+  BaseEntity.prototype.SetGridShadeFrom = function (plugin, name) { return gridFillFrom(this, 'shade', plugin, name); };
+  // A grid's second number at every point, and the ramp that colours by it inside a circle.
+  BaseEntity.prototype.SetGridValues = function (values) {
+    var a = floatsArg(values);
+    return G.__gridSetValues(this._id, a[0], a[1], a[2]) === true;
+  };
+  BaseEntity.prototype.SetGridValuesFrom = function (plugin, name) { return gridFillFrom(this, 'values', plugin, name); };
+  // SetGridRamp({ low, high, colors, center, radius, opacity? }); null turns it off. Only numbers cross.
+  BaseEntity.prototype.SetGridRamp = function (ramp) {
+    if (ramp === undefined) return false;
+    if (ramp === null) return G.__gridSetRamp(this._id, null) === true;
+    if (typeof ramp !== 'object') return false;
+    var colors = null;
+    if (ramp.colors && typeof ramp.colors.length === 'number') {
+      colors = [];
+      for (var i = 0; i < ramp.colors.length && i < 9; i++) {
+        var c = ramp.colors[i];
+        colors.push(c ? { r: c.r, g: c.g, b: c.b } : null);
+      }
+    }
+    var at = ramp.center;
+    return G.__gridSetRamp(this._id, {
+      low: ramp.low, high: ramp.high, colors: colors, center: at ? { x: at.x, y: at.y, z: at.z } : null,
+      radius: ramp.radius, opacity: ramp.opacity === undefined ? null : ramp.opacity,
+      outside: ramp.outside === undefined ? null : ramp.outside, shaded: ramp.shaded === undefined ? null : ramp.shaded,
+      edge: ramp.edge === undefined ? null : ramp.edge
+    }) === true;
+  };
+  // A grid's detail: a picture named by its address, repeated every tile. SetGridDetail({ image, tile, strength?, offset? }); null takes it away.
+  BaseEntity.prototype.SetGridDetail = function (detail) {
+    if (detail === undefined) return false;
+    if (detail === null) return G.__gridSetDetail(this._id, null) === true;
+    if (typeof detail !== 'object') return false;
+    var o = detail.offset;
+    return G.__gridSetDetail(this._id, {
+      image: detail.image, tile: detail.tile, strength: detail.strength === undefined ? null : detail.strength,
+      offset: o == null ? null : (typeof o === 'object' ? { x: o.x, y: o.y, z: o.z } : o)
+    }) === true;
+  };
+  // A grid's shade map: a picture of one or four bytes a pixel, multiplied over the surface; null takes it away.
+  function bytesArg(a) { return a instanceof Uint8Array ? [a.buffer, a.byteOffset, a.length] : [null, 0, 0]; }
+  BaseEntity.prototype.SetGridShadeMap = function (map) {
+    if (map === undefined) return false;
+    if (map === null) return G.__gridSetShadeMap(this._id, null, null, 0, 0) === true;
+    if (typeof map !== 'object') return false;
+    var a = bytesArg(map.pixels);
+    if (a[0] === null) return false;
+    return G.__gridSetShadeMap(this._id, { width: map.width, height: map.height }, a[0], a[1], a[2]) === true;
+  };
+  BaseEntity.prototype.SetGridShadeMapFrom = function (plugin, name, width, height, channels) { return gridFillFrom(this, 'shademap', plugin, name, width, height, channels); };
+  // Many copies of an entity's model: eleven numbers a copy (a place, a turn, a size, a tint); null gives the one back.
+  // A second argument of 13 reads a size for each axis: x y z, the turn, three sizes, the tint.
+  BaseEntity.prototype.SetCopies = function (copies, floats) {
+    if (copies === undefined) return false;
+    if (copies === null) return G.__copiesSet(this._id, true, null, 0, 0, null) === true;
+    var a = floatsArg(copies);
+    return G.__copiesSet(this._id, false, a[0], a[1], a[2], floats === undefined ? null : floats) === true;
+  };
+  BaseEntity.prototype.SetCopiesFrom = function (plugin, name, count, floats) { return gridFillFrom(this, 'copies', plugin, name, count, floats); };
+  // A hole in what the entity draws: a box, or a round one, in its own frame. SetHole(center, rotation, halfX, halfY, depth?, shape?).
+  BaseEntity.prototype.SetHole = function (center, rotation, halfX, halfY, depth, shape) {
+    if (!center || typeof center !== 'object') return false;
+    var r = rotation == null ? null : { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w };
+    return G.__entitySetHole(this._id, { x: center.x, y: center.y, z: center.z }, r,
+      halfX === undefined ? null : halfX, halfY === undefined ? null : halfY, depth === undefined ? null : depth,
+      shape === undefined ? null : shape) === true;
+  };
+  BaseEntity.prototype.ClearHole = function () { return G.__entityClearHole(this._id) === true; };
 
   // ---- ContainerEntity ----
   function ContainerEntity(id) { BaseEntity.call(this, id); }
@@ -1237,7 +1484,198 @@ export const WORLD_API_PRELUDE = `
     },
     RemoveCameraFollower: function (entity) {
       return entity == null ? false : G.__cameraRemoveFollower(String(entity._id));
+    },
+    // The main view's vertical field of view in force, in degrees.
+    GetFieldOfView: function () { return G.__cameraGetFieldOfView(); },
+    // The world's own cameras (at most four): a handle holds only an id, and
+    // every call crosses as plain data. Nothing on a handle returns a picture.
+    Create: function (options) {
+      var o = {};
+      if (options && typeof options === 'object') {
+        if (options.position) o.position = { x: options.position.x, y: options.position.y, z: options.position.z };
+        if (options.rotation) o.rotation = { x: options.rotation.x, y: options.rotation.y, z: options.rotation.z, w: options.rotation.w };
+        if (typeof options.fov === 'number') o.fov = options.fov;
+        if (typeof options.near === 'number') o.near = options.near;
+        if (typeof options.far === 'number') o.far = options.far;
+      }
+      var id = G.__worldCameraCreate(o);
+      return typeof id === 'string' ? new WorldCamera(id) : null;
+    },
+    GetAll: function () {
+      var ids = G.__worldCameraAll(); var out = [];
+      if (ids && ids.length) { for (var i = 0; i < ids.length; i++) out.push(new WorldCamera(ids[i])); }
+      return out;
     }
+  };
+
+  function WorldCamera(id) { this._id = String(id); }
+  function camCall(cam, method, args) { return G.__worldCameraCall(cam._id, method, args); }
+  function vecArg(vector) { return vector ? { x: vector.x, y: vector.y, z: vector.z } : null; }
+  function quatArg(quaternion) { return quaternion ? { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w } : null; }
+  WorldCamera.prototype.SetPosition = function (position) { return camCall(this, 'setPosition', [vecArg(position)]); };
+  WorldCamera.prototype.GetPosition = function () {
+    var p = camCall(this, 'getPosition', []); return p ? new Vector3(p.x, p.y, p.z) : null;
+  };
+  WorldCamera.prototype.SetRotation = function (rotation) { return camCall(this, 'setRotation', [quatArg(rotation)]); };
+  WorldCamera.prototype.GetRotation = function () {
+    var r = camCall(this, 'getRotation', []); return r ? new Quaternion(r.x, r.y, r.z, r.w) : null;
+  };
+  WorldCamera.prototype.LookAt = function (position) { return camCall(this, 'lookAt', [vecArg(position)]); };
+  WorldCamera.prototype.AttachToEntity = function (entity, offset, rotation) {
+    return camCall(this, 'attachToEntity', [entity == null ? null : String(entity._id), vecArg(offset), quatArg(rotation)]);
+  };
+  WorldCamera.prototype.SetFieldOfView = function (degrees) { return camCall(this, 'setFieldOfView', [degrees]); };
+  WorldCamera.prototype.GetFieldOfView = function () { return camCall(this, 'getFieldOfView', []); };
+  WorldCamera.prototype.SetClipPlanes = function (near, far) { return camCall(this, 'setClipPlanes', [near, far]); };
+  WorldCamera.prototype.SetRate = function (perSecond) { return camCall(this, 'setRate', [perSecond]); };
+  WorldCamera.prototype.ShowInViewport = function (x, y, width, height) { return camCall(this, 'showInViewport', [x, y, width, height]); };
+  WorldCamera.prototype.ShowOnEntity = function (entity, options) {
+    var o = {};
+    if (options && typeof options === 'object') {
+      if (typeof options.material === 'string') o.material = options.material;
+      if (typeof options.width === 'number') o.width = options.width;
+      if (typeof options.height === 'number') o.height = options.height;
+    }
+    return camCall(this, 'showOnEntity', [entity == null ? null : String(entity._id), o]);
+  };
+  WorldCamera.prototype.Hide = function () { return camCall(this, 'hide', []); };
+  WorldCamera.prototype.Remove = function () { return camCall(this, 'remove', []); };
+
+  // ==================== Marks: lines, points and labels (host-bridged) ====================
+  // A handle holds only an id; every call crosses as plain data. A list of
+  // Vector3 or Color is flattened here, so one list of numbers crosses.
+  function flatList(list, keys) {
+    if (list == null) return null;
+    if (typeof list !== 'object' || typeof list.length !== 'number') return false;
+    if (list.length === 0 || typeof list[0] === 'number') return Array.prototype.slice.call(list);
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var v = list[i];
+      for (var k = 0; k < keys.length; k++) out.push(v ? v[keys[k]] : undefined);
+    }
+    return out;
+  }
+  var XYZ = ['x', 'y', 'z']; var RGBA = ['r', 'g', 'b', 'a'];
+  function colorArg(color) { return color ? { r: color.r, g: color.g, b: color.b, a: color.a } : null; }
+  function entityArg(entity) { return entity == null ? null : String(entity._id); }
+  function markOptions(options) {
+    var o = {};
+    if (!options || typeof options !== 'object') return o;
+    for (var key in options) {
+      var v = options[key];
+      if (v === undefined) continue;
+      if (key === 'entity') o.entity = entityArg(v);
+      else if (key === 'points') o.points = flatList(v, XYZ);
+      else if (key === 'colors') o.colors = flatList(v, RGBA);
+      else if (key === 'sizes') o.sizes = flatList(v, []);
+      else if (key === 'color') o.color = colorArg(v);
+      else if (key === 'point') o.point = vecArg(v);
+      else o[key] = v;
+    }
+    return o;
+  }
+  function Mark(id) { this._id = String(id); }
+  function markCall(mark, method, args) { return G.__markCall(mark._id, method, args) === true; }
+  function makeMark(kind, options) {
+    var id = G.__markCreate(kind, markOptions(options));
+    return typeof id === 'string' ? new Mark(id) : null;
+  }
+  Mark.prototype.SetPoints = function (points, colors, sizes) {
+    return markCall(this, 'setPoints', [flatList(points, XYZ), flatList(colors, RGBA), flatList(sizes, [])]);
+  };
+  Mark.prototype.SetColor = function (color) { return markCall(this, 'setColor', [colorArg(color)]); };
+  Mark.prototype.SetWidth = function (pixels) { return markCall(this, 'setWidth', [pixels]); };
+  Mark.prototype.SetDash = function (dash, gap) { return markCall(this, 'setDash', [dash, gap === undefined ? null : gap]); };
+  Mark.prototype.SetSize = function (pixels) { return markCall(this, 'setSize', [pixels]); };
+  Mark.prototype.SetText = function (text) { return markCall(this, 'setText', [text]); };
+  Mark.prototype.SetPoint = function (v) { return markCall(this, 'setPoint', [vecArg(v)]); };
+  Mark.prototype.SetOccluded = function (on) { return markCall(this, 'setOccluded', [on]); };
+  Mark.prototype.SetOpacity = function (opacity) { return markCall(this, 'setOpacity', [opacity]); };
+  Mark.prototype.SetSoft = function (on) { return markCall(this, 'setSoft', [on]); };
+  Mark.prototype.SetAdditive = function (on) { return markCall(this, 'setAdditive', [on]); };
+  Mark.prototype.SetVisible = function (on) { return markCall(this, 'setVisible', [on]); };
+  Mark.prototype.SetEntity = function (entity) { return markCall(this, 'setEntity', [entityArg(entity)]); };
+  Mark.prototype.Remove = function () { return markCall(this, 'remove', []); };
+  var Marks = {
+    CreateLine: function (options) { return makeMark('line', options); },
+    CreatePoints: function (options) { return makeMark('points', options); },
+    CreateLabel: function (options) { return makeMark('label', options); }
+  };
+
+  // ==================== File, and a camera's picture (host-bridged) ====================
+  // Every call answers a promise that is never rejected: the host answers
+  // later, through a one-shot callback, once the visitor has closed the
+  // dialog. A call the host refuses outright (no files in this shell, the
+  // group missing) settles at once to its refusal.
+  function answered(refused, start, map) {
+    return new Promise(function (resolve) {
+      var cbId = G.__cb.store(function (value) {
+        var out = refused;
+        try { out = map(value); } catch (e) { out = refused; }
+        resolve(out);
+      });
+      var started = false;
+      try { started = start(cbId) === true; } catch (e) { started = false; }
+      if (!started) { G.__cb.release(cbId); resolve(refused); }
+    });
+  }
+  // A picture a camera took. It holds an id and its size; its contents stay
+  // with the host, and nothing here reads them.
+  function Picture(info) {
+    this._id = String(info.id);
+    this.width = info.width; this.height = info.height; this.type = info.type;
+  }
+  Picture.prototype.Release = function () { return G.__pictureRelease(this._id) === true; };
+  // ---- TakeNextPress / LeaveNextPress: the visitor's next press over an html entity's page ----
+  // Answers { x, y }, fractions of the page from its top-left corner, or null
+  // when the ask ended with no press taken. Null at once for any other entity.
+  BaseEntity.prototype.TakeNextPress = function () {
+    var id = this._id;
+    return answered(null, function (cbId) { return G.__htmlTakePress(id, cbId); }, function (at) {
+      return at && typeof at === 'object' && typeof at.x === 'number' && typeof at.y === 'number' ? { x: at.x, y: at.y } : null;
+    });
+  };
+  BaseEntity.prototype.LeaveNextPress = function () {
+    return G.__htmlLeavePress(this._id) === true;
+  };
+  WorldCamera.prototype.Capture = function (options) {
+    var id = this._id; var o = {};
+    if (options && typeof options === 'object') {
+      if (typeof options.width === 'number') o.width = options.width;
+      if (typeof options.height === 'number') o.height = options.height;
+      if (typeof options.type === 'string') o.type = options.type;
+    }
+    return answered(null, function (cbId) { return G.__worldCameraCapture(id, o, cbId); }, function (info) {
+      return info && typeof info === 'object' ? new Picture(info) : null;
+    });
+  };
+  var File = {
+    // data: a string (saved as UTF-8), an ArrayBuffer or typed array (saved
+    // byte for byte), or a Picture. Anything else is refused by the host.
+    Save: function (name, data, type) {
+      var t = type === undefined ? null : type;
+      return answered(false, function (cbId) {
+        if (data instanceof Picture) return G.__fileSavePicture(name, data._id, cbId);
+        if (data instanceof ArrayBuffer) return G.__fileSaveBytes(name, data, t, cbId);
+        if (ArrayBuffer.isView(data)) {
+          return G.__fileSaveBytes(name, data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), t, cbId);
+        }
+        return G.__fileSaveText(name, typeof data === 'string' ? data : null, t, cbId);
+      }, function (saved) { return saved === true; });
+    },
+    Open: function (types, as) {
+      return answered(null, function (cbId) {
+        return G.__fileOpen(types === undefined ? null : types, as === undefined ? null : as, cbId);
+      }, function (file) {
+        if (!file || typeof file !== 'object') return null;
+        var contents = G.__fileTake(file.token);
+        if (contents === null || contents === undefined) return null;
+        var out = { name: file.name, type: file.type, size: file.size };
+        if (file.text) out.text = contents; else out.bytes = contents;
+        return out;
+      });
+    },
+    GetLimits: function () { var l = G.__fileLimits(); return l && typeof l === 'object' ? l : null; }
   };
 
   // ==================== Environment (host-bridged, WORLD-level) ====================
@@ -1256,6 +1694,20 @@ export const WORLD_API_PRELUDE = `
     SetSky: function (options) { return G.__environmentSetSky(options !== null && typeof options === 'object' ? options : {}); },
     SetEnvironmentMap: function (src, options) {
       return G.__environmentSetEnvironmentMap(String(src), options !== null && typeof options === 'object' ? options : {});
+    },
+    // SetSun(direction) — toward the world's sun, in the world's coordinates, of any length; SetSun(null) gives the
+    // sun back (script interface §2.2). The world's planets are lit from it.
+    SetSun: function (direction) {
+      if (direction === null) return G.__environmentSetSun(null) === true;
+      if (typeof direction !== 'object') return false;
+      var x = direction.x, y = direction.y, z = direction.z;
+      if (typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number' || !isFinite(x) || !isFinite(y) || !isFinite(z)) return false;
+      return G.__environmentSetSun({ x: x, y: y, z: z }) === true;
+    },
+    // GetSun() -> the direction in force, a Vector3 of length 1, or null where the world has set none.
+    GetSun: function () {
+      var s = G.__environmentGetSun();
+      return s ? new Vector3(s.x, s.y, s.z) : null;
     }
   };
 
@@ -1279,6 +1731,14 @@ export const WORLD_API_PRELUDE = `
     // GetKeyValue(key)->bool (pressedKeys.has — key is a KeyboardEvent.key string).
     GetKeyValue: function (key) {
       return G.__inputGetKeyValue(key == null ? '' : String(key)) === true;
+    },
+    // GetGamepad(index) -> { buttons, axes } in the standard layout, or null (script interface §2.1). Fresh lists
+    // each call, so nothing a script does to one changes the next.
+    GetGamepad: function (index) {
+      if (typeof index !== 'number') return null;
+      var g = G.__inputGetGamepad(index);
+      if (!g || !g.buttons || !g.axes) return null;
+      return { buttons: g.buttons.slice(), axes: g.axes.slice() };
     },
     // GetPointerRaycast(direction?, pointerIndex?)->{entity,hitPoint,hitPointNormal,origin}|null.
     // v4 has ONE pointer (the crosshair) — the args are accepted-but-IGNORED.
@@ -1347,7 +1807,8 @@ export const WORLD_API_PRELUDE = `
   G.CharacterEntity = CharacterEntity; G.CanvasEntity = CanvasEntity;
   G.ButtonEntity = ButtonEntity; G.TextEntity = TextEntity;
   G.ImageEntity = ImageEntity; G.InputEntity = InputEntity;
-  G.Entity = Entity; G.World = World; G.Camera = Camera;
+  G.Entity = Entity; G.World = World; G.Camera = Camera; G.Marks = Marks; G.Mark = Mark;
+  G.HTMLEntity = HTMLEntity; G.WorldCamera = WorldCamera; G.File = File; G.Picture = Picture;
   // The client-hints profile's script surface (profiles/client-hints.md).
   var ClientHints = {
     // null for a name the shell does not implement (the host's null crosses as undefined).
@@ -1377,6 +1838,52 @@ export const WORLD_API_PRELUDE = `
     ClearTools: function () { G.__dockClear(); }
   };
   G.ClientHints = ClientHints; G.Chat = Chat; G.Dock = Dock;
+
+  // WorldServer: the programs the world's own store runs (script interface §11). A script gives names and plain
+  // data; the shell builds every address. Request answers null at once where nothing can be sent, and
+  // otherwise something to await, which settles to { status, body } or null and never rejects.
+  // A name is a string or it is no name: nothing is turned into one.
+  function worldosName(v) { return typeof v === 'string' ? v : ''; }
+  var WorldServer = {
+    Request: function (plugin, verb, body) {
+      var settle;
+      var answer = new Promise(function (resolve) { settle = resolve; });
+      var cbId = G.__cb.store(function (a) { settle(a === undefined ? null : a); });
+      if (G.__worldosRequest(worldosName(plugin), worldosName(verb), body === undefined ? null : body, cbId) !== true) {
+        G.__cb.release(cbId);
+        return null;
+      }
+      return answer;
+    },
+    // Subscribe(plugin, topic, fn): fn(body, n) for each thing the plugin tells visitors on the topic.
+    // options.rate asks for up to that many tellings a second, 1 to 30; without it the shell's usual pace.
+    Subscribe: function (plugin, topic, fn, options) {
+      var rate = null;
+      if (options !== undefined && options !== null) {
+        if (typeof options !== 'object') return null;
+        if (options.rate !== undefined) {
+          if (typeof options.rate !== 'number' || !isFinite(options.rate)) return null;
+          rate = options.rate;
+        }
+      }
+      var cbId = (fn === undefined || fn === null) ? 0 : G.__cb.store(fn);
+      if (cbId === 0) return null;
+      var id = rate === null ? G.__worldosSubscribe(worldosName(plugin), worldosName(topic), cbId) : G.__worldosSubscribe(worldosName(plugin), worldosName(topic), cbId, rate);
+      if (typeof id !== 'number') { G.__cb.release(cbId); return null; }
+      return id;
+    },
+    Unsubscribe: function (id) { return G.__worldosUnsubscribe(id) === true; },
+    // Send(plugin, verb, body): a request with no answer, for steering. True when the shell took it to send.
+    Send: function (plugin, verb, body) {
+      return G.__worldosSend(worldosName(plugin), worldosName(verb), body === undefined ? null : body) === true;
+    },
+    // { sent, dropped } since the world opened, or null where there is no store to send to.
+    GetSendCounts: function () {
+      var c = G.__worldosSendCounts();
+      return c && typeof c === 'object' ? { sent: c.sent, dropped: c.dropped } : null;
+    }
+  };
+  G.WorldServer = WorldServer;
 
   // ==================== world.actions (VEML 4.0 §8.1/§8.3) ====================
   // The action bus's script surface: world.actions.on(name, handler) and

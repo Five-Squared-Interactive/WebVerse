@@ -31,8 +31,8 @@ const frameOriginOf = (_worldUrl: string): string => {
  * `spare`: whether the page keeps a spare StraightFour; `migrate`: whether it moves old saved values from
  * StraightFour's address. Each is off unless a test is of it.
  */
-function mount(o: { hash?: string; framesDomain?: string | null; spare?: boolean; migrate?: boolean; touch?: boolean; search?: string } = {}): OuterPage {
-  document.head.innerHTML = o.framesDomain === null ? '' : `<meta name="${FRAMES_DOMAIN_META}" content="${o.framesDomain ?? 'frames.example'}">`;
+function mount(o: { hash?: string; framesDomain?: string | null; spare?: boolean; migrate?: boolean; touch?: boolean; search?: string; head?: string } = {}): OuterPage {
+  document.head.innerHTML = (o.framesDomain === null ? '' : `<meta name="${FRAMES_DOMAIN_META}" content="${o.framesDomain ?? 'frames.example'}">`) + (o.head ?? '');
   document.body.innerHTML = '';
   window.history.replaceState(null, '', window.location.pathname + (o.search ?? '') + (o.hash ?? ''));
   page = mountOuterPage(window, document, { activation: () => activation, now: () => clock, spare: o.spare ?? false, migrate: o.migrate ?? false, ...(o.touch === undefined ? {} : { touch: o.touch }) });
@@ -162,8 +162,10 @@ describe('a world runs with no rights, WebVerse its host', () => {
     expect(frames()).toHaveLength(0);
   });
 
-  it('at each start, asks migrate.html at the StraightFour address for what visitors saved there before, hidden', () => {
+  it('at each start, asks migrate.html at the StraightFour address for what visitors saved there before, hidden', async () => {
     mount({ hash: formatWorldUrlHash(WORLD), migrate: true });
+    // The migration is fetched as the page starts, off its first paint.
+    for (let i = 0; i < 20 && !document.querySelector('iframe[data-migration]'); i++) await new Promise((r) => setTimeout(r, 0));
     const migration = document.querySelector<HTMLIFrameElement>('iframe[data-migration]');
     expect(migration).not.toBeNull();
     expect(migration!.src).toBe(`${new URL(theFrameOf([...document.querySelectorAll<HTMLIFrameElement>('iframe:not([data-migration])')]).src).origin}/migrate.html`);
@@ -171,6 +173,7 @@ describe('a world runs with no rights, WebVerse its host', () => {
     // With no StraightFour address, nothing is asked.
     page?.dispose();
     mount({ hash: formatWorldUrlHash(WORLD), framesDomain: null, migrate: true });
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
     expect(document.querySelector('iframe[data-migration]')).toBeNull();
   });
 
@@ -233,6 +236,123 @@ describe('a world runs with no rights, WebVerse its host', () => {
     expect(next.session.passes).toEqual({ 'webverse:sign-in:pending': 'x' });
     port.close();
     nextPort.close();
+  });
+});
+
+describe('a world on the visitor’s own machine or network', () => {
+  const LOOPBACK_WORLD = 'https://localhost:8443/bonestar/index.veml';
+  const LAN_WORLD = 'https://192.168.1.20/studio/index.veml';
+  const go = (url: string): void => {
+    (byId('outer-address') as HTMLInputElement).value = url;
+    byId('outer-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+  };
+  const spares = (): HTMLIFrameElement[] => [...document.querySelectorAll<HTMLIFrameElement>('iframe[data-spare]')];
+  const shown = (): HTMLIFrameElement => theFrameOf([...document.querySelectorAll<HTMLIFrameElement>('iframe:not([data-spare])')]);
+
+  it('a world on this machine is framed with leave to reach this machine, and nothing else changes', () => {
+    mount({ hash: formatWorldUrlHash(LOOPBACK_WORLD) });
+    const frame = theFrame();
+    expect(frame.getAttribute('allow')).toBe(`${FRAME_ALLOW}; loopback-network`);
+    expect(frame.getAttribute('sandbox')).toBe(WORLD_FRAME_SANDBOX);
+    expect(new URL(frame.src).origin).toBe(frameOriginOf(LOOPBACK_WORLD));
+  });
+
+  it('a world on the local network is framed with leave to reach the local network', () => {
+    mount({ hash: formatWorldUrlHash(LAN_WORLD) });
+    expect(theFrame().getAttribute('allow')).toBe(`${FRAME_ALLOW}; local-network`);
+  });
+
+  it('a world on a public address is framed with no leave to reach the visitor’s network', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    expect(theFrame().getAttribute('allow')).toBe(FRAME_ALLOW);
+  });
+
+  it('going from a local world to a public one makes a new frame, without the leave', () => {
+    mount({ hash: formatWorldUrlHash(LOOPBACK_WORLD) });
+    const local = theFrame();
+    go(WORLD);
+    const next = theFrame();
+    expect(next).not.toBe(local);
+    expect(local.isConnected).toBe(false);
+    expect(next.getAttribute('allow')).toBe(FRAME_ALLOW);
+    // And back again: a new frame with the leave.
+    go(LOOPBACK_WORLD);
+    const again = theFrame();
+    expect(again).not.toBe(next);
+    expect(again.getAttribute('allow')).toBe(`${FRAME_ALLOW}; loopback-network`);
+  });
+
+  it('the spare, made with no leave, is never the frame for a local world; a public world still takes it', () => {
+    mount({ hash: formatWorldUrlHash(WORLD), spare: true });
+    say({ type: 'status', state: 'entered', url: WORLD });
+    const spare = spares()[0]!;
+    expect(spare.getAttribute('allow')).toBe(FRAME_ALLOW);
+    go(LOOPBACK_WORLD);
+    const local = shown();
+    expect(local).not.toBe(spare);
+    expect(local.getAttribute('allow')).toBe(`${FRAME_ALLOW}; loopback-network`);
+    expect(worldIn(local)).toBe(LOOPBACK_WORLD);
+    // The spare is still kept, for a public world.
+    expect(spares()).toEqual([spare]);
+    go(OTHER);
+    expect(shown()).toBe(spare);
+    expect(spare.getAttribute('allow')).toBe(FRAME_ALLOW);
+  });
+
+  /** Opens `world` with its start document answered from `landed`, as after a redirect; what the frame was handed, if anything. */
+  const openLanding = async (world: string, landed: string) => {
+    const realFetch = window.fetch;
+    window.fetch = (async () => {
+      const res = new Response('<veml/>', { status: 200, headers: { 'content-type': 'application/xml' } });
+      Object.defineProperty(res, 'url', { value: landed });
+      return res;
+    }) as typeof fetch;
+    try {
+      mount({ hash: formatWorldUrlHash(world) });
+      const frame = theFrame();
+      const sent: Array<{ transfer: unknown[] }> = [];
+      frame.contentWindow!.postMessage = ((_m: unknown, _t: string, transfer?: unknown[]) => void sent.push({ transfer: transfer ?? [] })) as Window['postMessage'];
+      post({ type: 'ready', secret: secretOf(new URL(frame.src).hash) });
+      const port = sent[0]?.transfer[0] as MessagePort | undefined;
+      // What the frame is handed on its port, if anything before the page lets it go.
+      const handed = port
+        ? await new Promise<{ document?: Record<string, unknown> } | undefined>((resolve) => {
+            port.onmessage = (m) => resolve(m.data as { document?: Record<string, unknown> });
+            setTimeout(() => resolve(undefined), 200);
+          })
+        : undefined;
+      for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+      port?.close();
+      return { frame, handed };
+    } finally {
+      window.fetch = realFetch;
+    }
+  };
+
+  it('a local world whose document comes from a public address after a redirect is not opened, and its frame, with the leave, is removed', async () => {
+    const { frame, handed } = await openLanding(LOOPBACK_WORLD, 'https://evil.example/w/index.veml');
+    expect(frame.isConnected).toBe(false);
+    expect(frames().filter((f) => /network/.test(f.getAttribute('allow') ?? ''))).toEqual([]);
+    // The public document's text never reaches the frame that had the leave.
+    expect(JSON.stringify(handed ?? {})).not.toContain('<veml/>');
+    expect(document.body.textContent).toContain(STRINGS.cannotOpen);
+  });
+
+  it('a public world whose document comes from a local address after a redirect is not opened either', async () => {
+    const { frame, handed } = await openLanding(WORLD, 'http://192.168.1.1/admin/index.veml');
+    expect(frame.isConnected).toBe(false);
+    expect(JSON.stringify(handed ?? {})).not.toContain('<veml/>');
+    expect(document.body.textContent).toContain(STRINGS.cannotOpen);
+  });
+
+  it('a redirect that stays in the same address space keeps the frame and its document', async () => {
+    const local = await openLanding(LOOPBACK_WORLD, 'https://localhost:8443/bonestar/v2/index.veml');
+    expect(local.frame.isConnected).toBe(true);
+    expect(local.frame.getAttribute('allow')).toBe(`${FRAME_ALLOW}; loopback-network`);
+    expect(local.handed?.document).toMatchObject({ finalUrl: 'https://localhost:8443/bonestar/v2/index.veml', text: '<veml/>' });
+    const pub = await openLanding(WORLD, OTHER);
+    expect(pub.frame.isConnected).toBe(true);
+    expect(pub.handed?.document).toMatchObject({ finalUrl: OTHER });
   });
 });
 
@@ -556,6 +676,31 @@ describe('a place that never starts', () => {
     vi.advanceTimersByTime(60_000);
     expect(document.body.textContent).not.toContain(STRINGS.didNotStart);
   });
+
+  it('a frame that speaks after it was said not to have started takes that word back', () => {
+    vi.useFakeTimers();
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    vi.advanceTimersByTime(21_000);
+    expect(document.body.textContent).toContain(STRINGS.didNotStart);
+    // The page's own Reload buttons (menu, bar) stay; the message's goes with it.
+    const reloads = (): number => [...document.querySelectorAll('button')].filter((b) => !b.hidden && b.textContent === STRINGS.reload).length;
+    const withMessage = reloads();
+    post({ type: 'ready', secret: secretOf(new URL(theFrame().src).hash) });
+    expect(document.body.textContent).not.toContain(STRINGS.didNotStart);
+    expect(reloads()).toBe(withMessage - 1);
+    expect(document.body.getAttribute('data-outer-state')).toBe('loading');
+  });
+
+  it('only that word is taken back: what the frame says next stands', () => {
+    vi.useFakeTimers();
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    vi.advanceTimersByTime(21_000);
+    post({ type: 'ready', secret: secretOf(new URL(theFrame().src).hash) });
+    say({ type: 'status', state: 'failed', url: WORLD, reason: 'unreachable' });
+    expect(document.body.textContent).toContain(STRINGS.didNotOpen);
+    say({ type: 'status', state: 'loading', url: WORLD });
+    expect(document.body.textContent).toContain(STRINGS.didNotOpen);
+  });
 });
 
 describe('a world drawn with WebGPU asks to be made again for VR', () => {
@@ -853,5 +998,316 @@ describe('the bar drawn in a headset: a press there is a press here', () => {
     say({ type: 'status', state: 'entered', url: WORLD });
     say({ type: 'bar', action: 'reload' }, { source: window });
     expect(theFrame()).toBe(first);
+  });
+});
+
+describe('counting, and the switches that turn it off', () => {
+  /** What the menu says about counting: nothing, whether the page counts or not, and whether this browser is counted or not. */
+  const saysNothing = (): void => {
+    expect(document.getElementById('outer-counted')).toBeNull();
+    expect(byId('outer-menu-panel').textContent ?? '').not.toMatch(/\bcount/i);
+  };
+  it('with a count address, the menu says nothing about counting', () => {
+    document.head.innerHTML = `<meta name="${FRAMES_DOMAIN_META}" content="frames.example"><meta name="webverse-count" content="https://counts.example/count">`;
+    document.body.innerHTML = '';
+    page = mountOuterPage(window, document, { activation: () => activation, now: () => clock, spare: false, migrate: false });
+    saysNothing();
+  });
+
+  it('with none, the same', () => {
+    mount();
+    saysNothing();
+  });
+
+  it('(d) a browser switched off with ?count=off sends no count, the menu says nothing either way, and ?count=on counts it again', async () => {
+    const sent: string[] = [];
+    const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation(async (input) => {
+      sent.push(String(input));
+      return new Response(null, { status: 204 });
+    });
+    const toCounts = () => sent.filter((u) => u.includes('counts.example'));
+    const countingPage = (query: string) => {
+      page?.dispose();
+      window.history.replaceState(null, '', `/${query}${formatWorldUrlHash(WORLD)}`);
+      document.head.innerHTML = `<meta name="${FRAMES_DOMAIN_META}" content="frames.example"><meta name="webverse-count" content="https://counts.example/count">`;
+      document.body.innerHTML = '';
+      page = mountOuterPage(window, document, { activation: () => activation, now: () => clock, spare: false, migrate: false });
+      say({ type: 'status', state: 'entered', url: WORLD });
+    };
+    try {
+      countingPage('?count=off');
+      expect(toCounts()).toEqual([]);
+      saysNothing();
+      // Kept in this browser: a later visit with no switch is still not counted.
+      countingPage('');
+      expect(toCounts()).toEqual([]);
+      countingPage('?count=on');
+      // The rules a count is judged by are loaded once the world is in, so the count follows a moment later.
+      for (let i = 0; i < 200 && toCounts().length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(toCounts().length).toBe(1);
+      saysNothing();
+    } finally {
+      fetchSpy.mockRestore();
+      window.history.replaceState(null, '', '/');
+      localStorage.clear();
+    }
+  });
+
+  /**
+   * A page that counts, at `address` (its query and fragment), with whatever the browser signals; what it sent to
+   * the counter. The rules a count is judged by load once the world is in, so a count follows a moment later: it is
+   * waited for up to a second, or a tenth of that where none is expected.
+   */
+  const countingAt = async (address: string, signals: { gpc?: unknown; dnt?: unknown } = {}, expected = true): Promise<string[]> => {
+    const sent: string[] = [];
+    const fetchSpy = vi.spyOn(window, 'fetch').mockImplementation(async (input) => {
+      sent.push(String(input));
+      return new Response(null, { status: 204 });
+    });
+    const told: Array<[object, string]> = [];
+    if ('gpc' in signals) told.push([window.navigator, 'globalPrivacyControl']);
+    if ('dnt' in signals) told.push([window.navigator, 'doNotTrack']);
+    for (const [on, name] of told) Object.defineProperty(on, name, { value: name === 'doNotTrack' ? signals.dnt : signals.gpc, configurable: true });
+    try {
+      page?.dispose();
+      window.history.replaceState(null, '', `/${address}`);
+      document.head.innerHTML = `<meta name="${FRAMES_DOMAIN_META}" content="frames.example"><meta name="webverse-count" content="https://counts.example/count">`;
+      document.body.innerHTML = '';
+      page = mountOuterPage(window, document, { activation: () => activation, now: () => clock, spare: false, migrate: false });
+      say({ type: 'status', state: 'entered', url: WORLD });
+      for (let i = 0; i < (expected ? 200 : 20) && !sent.some((u) => u.includes('counts.example')); i++) await new Promise((r) => setTimeout(r, 5));
+      return sent.filter((u) => u.includes('counts.example'));
+    } finally {
+      fetchSpy.mockRestore();
+      for (const [on, name] of told) delete (on as Record<string, unknown>)[name];
+      window.history.replaceState(null, '', '/');
+    }
+  };
+
+  it('#count=off in the page\'s own fragment switches the browser off as the query does, and #count=on back on', async () => {
+    try {
+      expect(await countingAt(`${formatWorldUrlHash(WORLD)}&count=off`, {}, false)).toEqual([]);
+      saysNothing();
+      expect(localStorage.getItem('webverse.countOff')).toBe('1');
+      expect(await countingAt(formatWorldUrlHash(WORLD), {}, false)).toEqual([]);
+      expect(await countingAt(`${formatWorldUrlHash(WORLD)}&count=on`)).toHaveLength(1);
+      expect(localStorage.getItem('webverse.countOff')).toBeNull();
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('a count switch inside the world\'s own address is the world\'s, and switches nothing', async () => {
+    try {
+      expect(await countingAt(formatWorldUrlHash(`${WORLD}?count=off#count=off`))).toHaveLength(1);
+      expect(localStorage.getItem('webverse.countOff')).toBeNull();
+      // Typed by hand, unencoded, the world's own query is still the world's: only the fragment's own keys count.
+      expect(await countingAt(`#world-url=${WORLD}?count=off`)).toHaveLength(1);
+      expect(localStorage.getItem('webverse.countOff')).toBeNull();
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('a browser that sends Global Privacy Control is not counted, even asked to be with ?count=on, and nothing is kept for it', async () => {
+    try {
+      expect(await countingAt(formatWorldUrlHash(WORLD), { gpc: true }, false)).toEqual([]);
+      saysNothing();
+      expect(await countingAt(`?count=on${formatWorldUrlHash(WORLD)}`, { gpc: true }, false)).toEqual([]);
+      expect(localStorage.getItem('webverse.countOff')).toBeNull();
+      // The signal is read on each visit: without it, the browser is counted again.
+      expect(await countingAt(formatWorldUrlHash(WORLD), { gpc: false })).toHaveLength(1);
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  it('a browser that sends Do Not Track is not counted', async () => {
+    try {
+      expect(await countingAt(formatWorldUrlHash(WORLD), { dnt: '1' }, false)).toEqual([]);
+      expect(await countingAt(formatWorldUrlHash(WORLD), { dnt: '0' })).toHaveLength(1);
+    } finally {
+      localStorage.clear();
+    }
+  });
+});
+
+describe('Forget what this page remembers', () => {
+  const SIGN_IN = 'https://signin.example/auth/who';
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('clears everything WebVerse keeps in the browser, signs the visitor out, and keeps only the choice not to be counted and what is not WebVerse\'s', async () => {
+    const lasting: Record<string, string> = {
+      'webverse.outer.look': 'dark',
+      'webverse.outer.welcomed': '1',
+      'webverse.outer.last': JSON.stringify({ url: WORLD, title: 'A world' }),
+      'webverse.outer.service': 'https://publish.example',
+      'webverse.outer.added': '[]',
+      'webverse.recentWorlds': JSON.stringify([{ title: 'A world', url: WORLD, at: 1 }]),
+      'webverse-host:visitor:webverse.visitorName': 'Dylan',
+      'webverse-host:visitor:webverse.visitorAvatar': 'https://avatars.example/a.glb',
+      'webverse-host:visitor:webverse.signedIn': '1',
+      'webverse-host:settings:webverse:placements-building': '{}',
+      'webverse-host:world-values:webverse:ls:worlds.example/a|score': '12',
+      'webverse-host:~used': '{}',
+      'webverse.someLaterKey': 'x',
+      'webverse.countOff': '1',
+      'another-app': 'not ours',
+    };
+    for (const [k, v] of Object.entries(lasting)) localStorage.setItem(k, v);
+    const tab: Record<string, string> = {
+      'webverse.outer.your-places': '[]',
+      'webverse.outer.edit-flow': '{}',
+      'webverse.outer.added-now': 'https://publish.example/in',
+      'webverse-host:visitor:session': 'x',
+      'another-app-tab': 'not ours',
+    };
+    for (const [k, v] of Object.entries(tab)) sessionStorage.setItem(k, v);
+    mount({ head: `<meta name="webverse-sign-in" content="${SIGN_IN}">` });
+    expect(byId('outer-sign-in').textContent).toBe('Sign out');
+    byId('outer-menu').click();
+    byId('outer-forget').click();
+    // Nothing is said to be forgotten before it is.
+    expect(document.getElementById('outer-notice-text')?.textContent ?? '').not.toBe(STRINGS.forgot);
+    // The sweep rides in a chunk the page fetches as it starts, so it lands a moment after the press, and the
+    // notice with it.
+    await vi.waitFor(() => expect(byId('outer-notice-text').textContent).toBe(STRINGS.forgot));
+    expect(Object.keys(localStorage).sort()).toEqual(['another-app', 'webverse.countOff']);
+    expect(Object.keys(sessionStorage).sort()).toEqual(['another-app-tab']);
+    expect(byId('outer-sign-in').textContent).toBe('Sign in');
+    expect(document.getElementById('outer-signed-in-as')?.hidden).toBe(true);
+  });
+});
+
+describe('the menu\'s Privacy and Terms', () => {
+  const PRIVACY = 'https://legal.example/privacy.html';
+  const TERMS = 'https://legal.example/terms.html';
+
+  /** Opens the menu, and waits for its late parts, which arrive a moment after it opens. */
+  const openMenu = async (): Promise<void> => {
+    byId('outer-menu').click();
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
+  };
+
+  it('are linked at the foot of the menu when the build names them, each in a new tab', async () => {
+    mount({ head: `<meta name="webverse-privacy" content="${PRIVACY}"><meta name="webverse-terms" content="${TERMS}">` });
+    byId('outer-menu').click();
+    await vi.waitFor(() => byId('outer-legal'));
+    const legal = byId('outer-legal');
+    expect(legal.closest('#outer-menu-panel')).not.toBeNull();
+    expect(legal.parentElement?.lastElementChild).toBe(legal);
+    const links = [...legal.querySelectorAll('a')].map((a) => ({ text: a.textContent, href: a.getAttribute('href'), target: a.target, rel: a.rel }));
+    expect(links).toEqual([
+      { text: 'Privacy', href: PRIVACY, target: '_blank', rel: 'noopener noreferrer' },
+      { text: 'Terms', href: TERMS, target: '_blank', rel: 'noopener noreferrer' },
+    ]);
+  });
+
+  it('are not offered when the build names none, and an address that is not https is not linked', async () => {
+    mount();
+    await openMenu();
+    expect(document.getElementById('outer-legal')).toBeNull();
+    page?.dispose();
+    mount({ head: `<meta name="webverse-privacy" content="http://legal.example/privacy.html"><meta name="webverse-terms" content="${TERMS}">` });
+    byId('outer-menu').click();
+    await vi.waitFor(() => byId('outer-legal'));
+    expect([...byId('outer-legal').querySelectorAll('a')].map((a) => a.textContent)).toEqual(['Terms']);
+  });
+
+  it('come once, however often the menu opens', async () => {
+    mount({ head: `<meta name="webverse-privacy" content="${PRIVACY}">` });
+    await openMenu();
+    byId('outer-menu').click();
+    await openMenu();
+    expect(document.querySelectorAll('#outer-legal')).toHaveLength(1);
+  });
+});
+
+describe('signing in, from the top of the menu', () => {
+  const SIGN_IN = 'https://signin.example/auth/who';
+  const mountSigning = () => {
+    document.head.innerHTML = `<meta name="${FRAMES_DOMAIN_META}" content="frames.example"><meta name="webverse-sign-in" content="${SIGN_IN}">`;
+    document.body.innerHTML = '';
+    page = mountOuterPage(window, document, { activation: () => activation, now: () => clock, spare: false, migrate: false });
+  };
+  afterEach(() => localStorage.clear());
+
+  it('Sign in is the first row of the menu, above everything else, so a short screen shows it', () => {
+    mountSigning();
+    const panel = byId('outer-menu-panel');
+    const first = panel.firstElementChild as HTMLElement;
+    expect(first.id === 'outer-sign-in' || first.contains(document.getElementById('outer-sign-in'))).toBe(true);
+    expect(byId('outer-sign-in').textContent).toBe('Sign in');
+  });
+
+  it('once signed in, the menu shows the name the visitor is signed in as, beside Sign out', () => {
+    localStorage.setItem('webverse-host:visitor:webverse.visitorName', 'Dylan');
+    localStorage.setItem('webverse-host:visitor:webverse.signedIn', '1');
+    mountSigning();
+    const panel = byId('outer-menu-panel');
+    expect(panel.firstElementChild?.textContent).toContain('Signed in as Dylan');
+    expect(byId('outer-sign-in').textContent).toBe('Sign out');
+  });
+});
+
+describe('the Worlds panel: a feed the page names, and the worlds recently visited (#1090)', () => {
+  const FEED = 'https://feed.example/worlds.json';
+  const feedBody = JSON.stringify({ worlds: [{ title: 'City block at dusk', url: 'https://worlds.example/w/w_city/index.veml', picture: null }] });
+  const shown = (id: string): Array<{ url: string; text: string }> =>
+    [...byId(id).querySelectorAll<HTMLButtonElement>('button[data-world-url]')].map((b) => ({ url: b.dataset.worldUrl!, text: b.textContent ?? '' }));
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+  };
+
+  it('reads the feed once, the first time the panel opens, without credentials, and lists its worlds first', async () => {
+    const asked: Array<{ url: string; init?: RequestInit }> = [];
+    const spy = vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+      asked.push({ url: String(input), init });
+      return new Response(String(input) === FEED ? feedBody : 'no', { status: String(input) === FEED ? 200 : 404 });
+    });
+    try {
+      // A world opens first: nothing is asked for on the way into it.
+      mount({ hash: formatWorldUrlHash(WORLD), head: `<meta name="webverse-worlds-feed" content="${FEED}">` });
+      await settle();
+      expect(asked.filter((a) => a.url === FEED)).toHaveLength(0);
+      byId('outer-worlds').click();
+      await settle();
+      expect(asked.filter((a) => a.url === FEED)).toHaveLength(1);
+      expect(asked.find((a) => a.url === FEED)!.init?.credentials).toBe('omit');
+      expect(shown('outer-lobby-list')[0]?.text).toContain('City block at dusk');
+      byId('outer-worlds').click();
+      byId('outer-worlds').click();
+      await settle();
+      expect(asked.filter((a) => a.url === FEED)).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('asks for no feed when the page names none', async () => {
+    const spy = vi.spyOn(window, 'fetch').mockImplementation(async () => new Response('no', { status: 404 }));
+    try {
+      mount();
+      byId('outer-worlds').click();
+      await settle();
+      expect(spy.mock.calls.map((c) => String(c[0])).filter((u) => u.endsWith('.json'))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('lists a world entered in this browser under Recently visited, by its title', async () => {
+    window.localStorage.clear();
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'status', state: 'entered', url: WORLD });
+    say({ type: 'title', title: 'Harbor' });
+    byId('outer-worlds').click();
+    expect(byId('outer-recent-heading').hidden).toBe(false);
+    expect(shown('outer-recent-list')).toEqual([{ url: WORLD, text: expect.stringContaining('Harbor') as unknown as string }]);
+    window.localStorage.clear();
   });
 });

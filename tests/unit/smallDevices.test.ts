@@ -191,7 +191,7 @@ describe('home base at the profile of a low-tier phone', () => {
     const p = qualityProfile('low');
     expect(p.renderScale).toBeLessThanOrEqual(0.6);
     expect(p.shadowMapSize).toBe(0);
-    expect(p.effects).toEqual({ bloom: false, sunbeams: false, eyeAdaptation: false });
+    expect(p.effects).toEqual({ bloom: false, sunbeams: false, eyeAdaptation: false, ambientOcclusion: false });
   });
 
   it('holds no more than 64 MB of pictures and geometry on the card, with room under its budget', () => {

@@ -20,6 +20,9 @@
  *  - What has been kept longer than an hour is not given back: a service
  *    keeps a hand-over that long, and after it there is nothing to come
  *    back from.
+ *
+ * A picture taken of the place as the visitor left (publishPicture.ts) is
+ * kept in the same cache, beside the files and on the same terms.
  */
 import { keepWorld, takeKeptWorld, type HandoverWorld, type KeptStore } from './handoff';
 
@@ -35,6 +38,7 @@ export const KEPT_FOR_MS = 60 * 60 * 1000;
  */
 const folderOf = (win: Window): string => `${new URL('.', win.location.href).href}__kept/`;
 const keptAt = (win: Window): string => `${folderOf(win)}at`;
+const keptPicture = (win: Window): string => `${folderOf(win)}picture`;
 
 function store(win: Window): KeptStore | null {
   const caches = (win as Window & { caches?: CacheStorage }).caches;
@@ -59,6 +63,9 @@ export async function keepForService(win: Window, world: HandoverWorld, now = Da
   if (kept === null) return false;
   if (!(await keepWorld(kept, folderOf(win), world))) return false;
   await kept.put(keptAt(win), new TextEncoder().encode(String(now)), 'text/plain');
+  // The picture is the place's to lose: one that cannot be kept leaves the place kept whole without it.
+  if (world.picture !== undefined) await kept.put(keptPicture(win), world.picture, 'image/jpeg').catch(() => undefined);
+  else await kept.delete(keptPicture(win)).catch(() => undefined);
   return true;
 }
 
@@ -69,9 +76,20 @@ export async function takeFromService(win: Window, now = Date.now()): Promise<Ha
   const at = await kept.get(keptAt(win)).catch(() => null);
   const since = at === null ? NaN : Number(new TextDecoder().decode(at));
   const world = await takeKeptWorld(kept, folderOf(win));
+  const picture = await kept.get(keptPicture(win)).catch(() => null);
   await forgetKept(win);
-  return Number.isFinite(since) && now - since >= 0 && now - since <= KEPT_FOR_MS ? world : null;
+  if (world === null || !(Number.isFinite(since) && now - since >= 0 && now - since <= KEPT_FOR_MS)) return null;
+  return picture === null ? world : { ...world, picture };
 }
+
+// The picture a place gets as it is handed over (publishPicture.ts) rides in this chunk too: it is wanted only then.
+export { pictured, takePicture } from './publishPicture';
+// And the form itself, which is made only as a world is sent.
+export { submitHandover } from './handoffForm';
+
+// The menu's late parts (menuParts.ts) ride in this chunk: it is fetched as the page starts, so they weigh nothing on
+// the first paint and cost the menu no fetch of its own.
+export { drawPolicyLinks, forgetEverything } from './menuParts';
 
 /** Forgets whatever is kept: the whole cache goes. Safe to call when nothing is. */
 export async function forgetKept(win: Window): Promise<void> {

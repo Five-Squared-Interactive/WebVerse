@@ -648,6 +648,25 @@ describe('the window that gives the world back', () => {
     expect(world?.files.map((f) => [f.path, new TextDecoder().decode(f.bytes)])).toEqual([['index.veml', '<veml/>'], ['assets/model.glb', 'glTF']]);
   });
 
+  it('posts what Blender wrote with the world, so the page can have the world made again without Blender', async () => {
+    const opener = fakeOpener();
+    const store = await converted();
+    const out = [
+      { path: '/out/scene.glb', url: `${SCOPE}__import/pending/blender/scene.glb`, bytes: bytes('glTF') },
+      { path: '/out/report.json', url: `${SCOPE}__import/pending/blender/report.json`, bytes: bytes('{}') },
+    ];
+    for (const f of out) await store.put(f.url, f.bytes, 'application/octet-stream');
+    const files = WORLD.files.map((f) => ({ path: f.path, url: `${SCOPE}__import/w1/${f.path}` }));
+    await stashOpenedWorld(store, SCOPE, { documentUrl: files[0]!.url, title: WORLD.title, modelName: 'room.blend', lines: [], files, blender: out.map((f) => ({ path: f.path, url: f.url })) });
+    expect(await handBackWorld({ opener }, { store, scopeUrl: SCOPE }, 2000)).toBe('sent');
+    const world = readImportHandoff(opener.got[0]!.message);
+    expect(world?.blender?.map((f) => [f.path, new TextDecoder().decode(f.bytes)])).toEqual([
+      ['/out/scene.glb', 'glTF'],
+      ['/out/report.json', '{}'],
+    ]);
+    expect(store.kept.size).toBe(0);
+  });
+
   it('forgets the world once it is taken: a second window finds nothing', async () => {
     const store = await converted();
     await handBackWorld({ opener: fakeOpener() }, { store, scopeUrl: SCOPE }, 2000);

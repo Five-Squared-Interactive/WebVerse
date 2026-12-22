@@ -1,0 +1,13 @@
+<!doctype html>
+<!-- A world's own page as a publishing host serves it: a pointer to a world that has a script, and the one boot script.
+     The e2e serves it with the world page's Content-Security-Policy, so the script engine starts under it. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Self-Boot Scripted World</title>
+  </head>
+  <body>
+    <veml-world src="/fixtures/scripted-floor.veml"></veml-world>
+    <script type="module" src="/webverse-boot.js"></script>
+  </body>
+</html>

@@ -21,6 +21,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import type { Camera } from '@babylonjs/core/Cameras/camera';
 import { materialArrivals } from '../planet/materialArrivals';
 import { FOG_AMOUNT_PER_M, HAZE_PER_M } from './fogMaths';
+import { drawOrigin } from '../drawOrigin';
 
 export interface HeightFogSpec {
   amount: number;
@@ -50,6 +51,7 @@ uniform vec3 heightFogEye;
 uniform vec4 heightFogAir;
 uniform vec3 heightFogColor;
 uniform float heightFogPatch;
+uniform vec2 heightFogShift;
 #endif`;
 
 const UNIFORMS_WGSL = `#ifdef HEIGHTFOG
@@ -57,6 +59,7 @@ uniform heightFogEye: vec3f;
 uniform heightFogAir: vec4f;
 uniform heightFogColor: vec3f;
 uniform heightFogPatch: f32;
+uniform heightFogShift: vec2f;
 #endif`;
 
 const DEFINITIONS_GLSL = `#ifdef HEIGHTFOG
@@ -70,7 +73,7 @@ float heightFogNoise(vec2 p) {
 }
 float heightFogThickness(vec3 p) {
   float len = length(p - heightFogEye);
-  float k = heightFogAir.x * mix(1.0, smoothstep(0.35, 0.65, heightFogNoise(p.xz / ${FOG_PATCH_M.toFixed(1)})), heightFogPatch);
+  float k = heightFogAir.x * mix(1.0, smoothstep(0.35, 0.65, heightFogNoise((p.xz + heightFogShift) / ${FOG_PATCH_M.toFixed(1)})), heightFogPatch);
   float h = heightFogAir.y;
   float f = heightFogAir.z;
   float t;
@@ -96,7 +99,7 @@ fn heightFogNoise(p: vec2f) -> f32 {
 }
 fn heightFogThickness(p: vec3f) -> f32 {
   let len = length(p - uniforms.heightFogEye);
-  let k = uniforms.heightFogAir.x * mix(1.0, smoothstep(0.35, 0.65, heightFogNoise(p.xz / ${FOG_PATCH_M.toFixed(1)})), uniforms.heightFogPatch);
+  let k = uniforms.heightFogAir.x * mix(1.0, smoothstep(0.35, 0.65, heightFogNoise((p.xz + uniforms.heightFogShift) / ${FOG_PATCH_M.toFixed(1)})), uniforms.heightFogPatch);
   let h = uniforms.heightFogAir.y;
   let f = uniforms.heightFogAir.z;
   var t: f32;
@@ -166,17 +169,23 @@ class HeightFogPlugin extends MaterialPluginBase {
         { name: 'heightFogAir', size: 4, type: 'vec4' },
         { name: 'heightFogColor', size: 3, type: 'vec3' },
         { name: 'heightFogPatch', size: 1, type: 'float' },
+        { name: 'heightFogShift', size: 2, type: 'vec2' },
       ],
       fragment: shaderLanguage === ShaderLanguage.WGSL ? UNIFORMS_WGSL : UNIFORMS_GLSL,
     };
   }
 
-  override bindForSubMesh(ubo: UniformBuffer): void {
+  override bindForSubMesh(ubo: UniformBuffer, scene: Scene): void {
     const { eye, fog } = this.state;
-    ubo.updateFloat3('heightFogEye', eye.x, eye.y, eye.z);
-    ubo.updateFloat4('heightFogAir', fog.amount * FOG_AMOUNT_PER_M, fog.height ?? 0, fog.floor, fog.haze * HAZE_PER_M);
+    // The point drawn reaches the shader counted from where the scene is drawn about. The eye and the fog's floor
+    // are counted from there too, so the line between them and the heights along it come out the same; the patches
+    // lie where they are in the world, so that point is added back for them alone.
+    const origin = drawOrigin(scene);
+    ubo.updateFloat3('heightFogEye', eye.x - origin.x, eye.y - origin.y, eye.z - origin.z);
+    ubo.updateFloat4('heightFogAir', fog.amount * FOG_AMOUNT_PER_M, fog.height ?? 0, fog.floor - origin.y, fog.haze * HAZE_PER_M);
     ubo.updateFloat3('heightFogColor', fog.color.r, fog.color.g, fog.color.b);
     ubo.updateFloat('heightFogPatch', fog.patchiness);
+    ubo.updateFloat2('heightFogShift', origin.x, origin.z);
   }
 
   override getCustomCode(shaderType: string, shaderLanguage: ShaderLanguage = ShaderLanguage.GLSL): { [pointName: string]: string } | null {

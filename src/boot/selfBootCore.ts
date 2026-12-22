@@ -48,6 +48,7 @@ import { createAdaptiveQuality, logJudgements } from '../settings/adaptiveQualit
 import { createTestScene } from '../scene/testScene';
 import { createDesktopInput, type LocomotionInputSource } from '../input/desktopInput';
 import { detectTouchPrimary } from '../input/deviceDetection';
+import { createGamepadReader } from '../input/gamepad';
 import { createSettingsController, TOUCH_DEVICE_DEFAULTS, type PartialShellSettings } from '../settings/shellSettings';
 import { mountSettingsMenu } from '../settings/settingsMenu';
 import { createFirstPersonController } from '../controller/firstPersonController';
@@ -83,12 +84,15 @@ import {
   createPortalInteraction,
   type PortalInteraction,
 } from '../interaction/portalInteraction';
+import { focusWhenActive } from '../input/focusWhenActive';
 
 /** Minimal shared input shape (desktop or touch — one per session). */
 type BootInput = LocomotionInputSource & {
   isPointerLocked(): boolean;
   /** Raw held-key state for `Input.GetKeyValue` (touch → always false). */
   isKeyDown(key: string): boolean;
+  /** Let go of a pointer lock the input took (desktop only). */
+  releasePointer?(): void;
   dispose(): void;
 };
 
@@ -336,7 +340,7 @@ export async function runSelfBoot(
   const lifecycleLog: Array<{ kind: string; url?: string; at?: number }> = [];
 
   try {
-    canvas.focus();
+    focusWhenActive(canvas, win);
     // Loaded again to enter VR (src/xr/vrReload.ts): WebGL2 for this load, where VR presents.
     const vrAgain = new URLSearchParams(search).get('vr') === 'again';
     const { engine, kind } = await createEngine(canvas, { webgl2: vrAgain });
@@ -424,8 +428,13 @@ export async function runSelfBoot(
           // Window releases the pointer lock the input took. Both boots
           // must pass the Window, or this one keeps a stale lock.
           win,
+          // Who has the pointer: the world's `controls.pointer` hint, read live.
+          () => (sessionRef?.hints().worldHasPointer() ? 'world' : 'shell'),
         );
     teardown.push(() => input.dispose());
+    // Gamepads for world scripts, read only when a script asks; nothing listens for pads until then (as main.ts).
+    const gamepads = createGamepadReader(win.navigator, win);
+    teardown.push(() => gamepads.dispose());
 
     const controller = createFirstPersonController(scene, camera, input, spawnFeet, walkables);
     teardown.push(() => controller.dispose());
@@ -454,9 +463,9 @@ export async function runSelfBoot(
         return { x: f.x, y: f.y, z: f.z };
       },
       teleportFeet: (x, y, z) => sessionRef!.active().controller.teleportFeet(new Vector3(x, y, z)),
-      stepFeet: (dx, dz, dt) => {
+      stepFeet: (dx, dz, dt, stick) => {
         const c = sessionRef!.active().controller;
-        const f = c.moveFeetWithCollisions(dx, dz, dt);
+        const f = c.moveFeetWithCollisions(dx, dz, dt, stick);
         return { x: f.x, y: f.y, z: f.z, turnRad: c.carriedTurnRad() };
       },
       navigate: (href) => void controllerRef?.navigate(href).catch(() => {}),
@@ -527,6 +536,7 @@ export async function runSelfBoot(
       shadowMapSize: () => Math.min(settingsController.get().graphics.shadowMapSize, quality().shadowMapSize),
       shadowCasters: () => quality().shadowCasters,
       shadowDetail: () => quality().shadowDetail,
+      ambientOcclusion: () => quality().effects.ambientOcclusion,
       assetQuality: () => quality().tier,
       touch: () => touchPrimary,
       planetQuality: () => ({ ...quality().planet, temporal: temporalOf(settingsController.get().graphics.temporal, quality().temporal), motionBlur: () => settingsController.get().graphics.motionBlur === 'on', focus: () => settingsController.get().graphics.focus ?? 'auto', terrainStyle: () => settingsController.get().graphics.terrainStyle ?? 'auto', things: () => settingsController.get().graphics.things ?? 'auto' }),
@@ -573,6 +583,7 @@ export async function runSelfBoot(
         getLookValue: () => sessionRef?.active().controller.lastLookDelta() ?? { x: 0, y: 0 },
         isKeyDown: (key: string) => input.isKeyDown(key),
         isVR: () => vr.isPresenting(),
+        getGamepad: (index: number) => gamepads.read(index),
       },
       // Camera-attach is suspended while presenting (both boots can present).
       isPresenting: () => vr.isPresenting(),
@@ -600,11 +611,19 @@ export async function runSelfBoot(
     });
     sessionRef = session;
     teardown.push(() => session.dispose());
+    // A world that takes the pointer while the shell holds it gets it at once (client-hints `controls.pointer`).
+    teardown.push(
+      session.hints().subscribe((name) => {
+        if (name === 'controls.pointer' && session.hints().worldHasPointer()) input.releasePointer?.();
+      }),
+    );
     teardown.push(people.mount(session, liveCanvas, { touch: touchPrimary, hints: session.hints() }));
     // The settings menu, over the same settings controller.
     const menu = mountSettingsMenu(doc, {
       controller: settingsController,
       nameStore: hostStore('visitor'),
+      // Signed in on the page: Settings shows the name the label over the avatar shows, the one others see.
+      ...(pageVisitorName === undefined ? {} : { signedInName: pageVisitorName }),
       // The render scale follows a new tier at once; the rest at the next world.
       onChanged: () => {
         people.refresh();
@@ -660,6 +679,10 @@ export async function runSelfBoot(
       dispatchEntityClick: (id) => session.dispatchEntityClick(id),
       // The 4.0 core inputs → the active world's input bindings → the bus.
       onCoreInput: (input, data, meta) => session.coreInput(input, data, meta),
+      onPress: (free) => session.notePress(free),
+      // §8.2's zoom and drag are queued only for a world that binds them.
+      isInputBound: (name) => session.isInputBound(name),
+      worldHasPointer: () => session.hints().worldHasPointer(),
       canvas: liveCanvas,
     });
     inputDispatcherRef = inputDispatcher;
@@ -735,8 +758,9 @@ function startRenderLoop(
     // Drain host-pumped input into the sandbox BEFORE tickScripts.
     inputDispatcher.drain();
     // Drive host-driven sandbox time; no-op for a scriptless world,
-    // deadline-guarded internally.
-    session.tickScripts(engine.getDeltaTime());
+    // deadline-guarded internally. A world's frame callbacks run only on frames that are drawn, as in main.ts.
+    const drawsFrame = presenting || draw();
+    session.tickScripts(engine.getDeltaTime(), drawsFrame);
     // The KINEMATIC character motion integrator (Jump arc + SURFACE
     // gravity), AFTER tickScripts, BEFORE updateFollowers, mirroring main.ts.
     session.updateCharacters(engine.getDeltaTime());
@@ -760,7 +784,7 @@ function startRenderLoop(
     // The html surfaces follow their quads with this frame's camera.
     session.updateHtmlSurfaces(input.isPointerLocked());
     // In a headset the picture is the headset's, whatever size the canvas is.
-    if (presenting || draw()) renderTimed(scene);
+    if (drawsFrame) renderTimed(scene);
     frameCount += 1;
     portal.update();
     const feet = controller.feetPosition();

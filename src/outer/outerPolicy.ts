@@ -153,9 +153,13 @@ export interface HandoffService extends HandoffTarget {
   privacy?: string;
 }
 
-/** The address of a page a host page links a visitor to, or null: https and nothing else, with no name or password in it. */
-function linkedPage(address: string | null): string | null {
-  if (address === null) return null;
+/**
+ * The address of a page a host page links a visitor to, or null: https and nothing else, with no name or password in
+ * it. Also how the menu reads the deployment's own privacy policy and terms (`webverse-privacy`, `webverse-terms`,
+ * written by the build from WEBVERSE_PRIVACY and WEBVERSE_TERMS): the client has none of its own and names no site.
+ */
+export function linkedPage(address: string | null | undefined): string | null {
+  if (address == null) return null;
   let url: URL;
   try {
     url = new URL(address.trim());

@@ -61,6 +61,13 @@ export async function integrityFailure(
 export const SCRIPT_LOAD_TIMEOUT_MS = 15_000;
 
 /**
+ * How long the world waits for the script engine to start before entering with its scripts off. Starting it
+ * fetches and compiles about 1 MB of WebAssembly, so the wait is generous; it exists for an engine that can never
+ * start (a page policy that refuses WebAssembly), which must not leave a visitor on the loading screen for good.
+ */
+export const SCRIPT_ENGINE_START_MS = 30_000;
+
+/**
  * Run a script-load `work` function under the §8.3 bound. The timer both
  * REJECTS the race (so the loader records a failure even when the injected
  * fetch ignores abort signals — test doubles) and fires the AbortController

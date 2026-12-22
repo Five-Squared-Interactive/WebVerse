@@ -42,6 +42,10 @@ import type { EquirectCubeModule } from './equirectCubeChunk';
 import type { Scene } from '@babylonjs/core/scene';
 import { WORLD_SKY, fetchedUrl, isHeld } from '../../net/worldRequests';
 import { isExrPanorama, isHdrPanorama } from './panoramaKind';
+import { drawSkyFirst, keepSkyInRange } from './skyRange';
+
+/** Babylon's Material.MATERIAL_OPAQUE: drawn solid, neither cut out nor blended. */
+const MATERIAL_OPAQUE = 0;
 
 /**
  * BackgroundMaterial — WGSL (WebGPU path). Capability-gated exactly like
@@ -123,6 +127,16 @@ export async function createPanoramaDome(
   );
   // The sky stays centred on the visitor, however far they go.
   dome.mesh.infiniteDistance = true;
+  // The sky is behind everything, whatever a world's far plane (the client-hints profile, "Near and far"). The dome
+  // stands at a fixed distance from the eye and is drawn before the world, so it must leave the depth alone: a dome
+  // that wrote its depth would hide all a world draws farther off than the dome's own radius.
+  if (dome.mesh.material) {
+    dome.mesh.material.disableDepthWrite = true;
+    // The engine's background material always says it needs alpha testing, which would put the dome among the
+    // cut-outs, drawn after every solid thing and so over the far ones. It cuts nothing out: it is solid.
+    dome.mesh.material.transparencyMode = MATERIAL_OPAQUE;
+  }
+  const leaveOrder = drawSkyFirst(dome.mesh, scene);
   // The engine hands an OpenEXR image over with its rows the other way up from
   // every other kind (seen on the built page: the same panorama as a PNG and as
   // a Radiance file is upright, as an EXR the ground is overhead), so it is
@@ -205,6 +219,9 @@ export async function createPanoramaDome(
     );
   }
 
+  // Sized from the far plane as it was here; kept inside the planes as they change.
+  const leaveRange = keepSkyInRange(dome.mesh, scene);
+
   return {
     iblApplied: wantsIbl,
     setPickableFalse(): void {
@@ -213,6 +230,8 @@ export async function createPanoramaDome(
     },
     dispose(): void {
       gone = true;
+      leaveRange();
+      leaveOrder();
       if (held) URL.revokeObjectURL(held);
       held = '';
       if (iblTexture !== null && scene.environmentTexture === iblTexture) {

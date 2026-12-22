@@ -19,7 +19,7 @@
  * Off, nothing is fetched or added to the camera, so the picture is today's.
  */
 import type { Scene } from '@babylonjs/core/scene';
-import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import type { TargetCamera } from '@babylonjs/core/Cameras/targetCamera';
 import type { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
 
 export interface ContactShadowsHandle {
@@ -29,7 +29,7 @@ export interface ContactShadowsHandle {
 }
 
 export interface ContactShadowsModule {
-  createContactShadows(scene: Scene, camera: FreeCamera, opts: { engineKind?: string }): ContactShadowsHandle;
+  createContactShadows(scene: Scene, camera: TargetCamera, opts: { engineKind?: string }): ContactShadowsHandle;
 }
 
 export interface MotionBlurHandle {
@@ -39,12 +39,12 @@ export interface MotionBlurHandle {
 }
 
 export interface MotionBlurModule {
-  createMotionBlur(scene: Scene, camera: FreeCamera, opts: { engineKind?: string }): MotionBlurHandle;
+  createMotionBlur(scene: Scene, camera: TargetCamera, opts: { engineKind?: string }): MotionBlurHandle;
 }
 
 export interface ContactAndBlurOptions {
   scene: Scene;
-  camera: FreeCamera;
+  camera: TargetCamera;
   engineKind?: string;
   /** Whether the visitor's tier draws contact shadows. */
   contactShadows: boolean;

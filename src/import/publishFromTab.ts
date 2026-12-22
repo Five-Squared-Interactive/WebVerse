@@ -167,7 +167,7 @@ export function createTabPublisher(o: TabPublisherOptions): TabPublisher {
     }
     const out = await finishSignIn({ origin: new URL(returnPage).origin, message: back, pending: s, fetchImpl: o.fetchImpl });
     if (!out.ok) {
-      throw new PublishError(out.reason === 'access_denied' ? 'Sign-in cancelled; nothing was published.' : 'Sign-in did not finish; try again.');
+      throw new PublishError(out.reason === 'access_denied' ? 'Sign-in canceled; nothing was published.' : 'Sign-in did not finish; try again.');
     }
     const token = held(f);
     if (!token) throw new PublishError('Sign-in did not finish; try again.');

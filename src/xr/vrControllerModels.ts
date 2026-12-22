@@ -18,6 +18,7 @@
  * engine.
  */
 import type { PoseQuat, PoseVec } from './xrPose';
+import { partStates, type ControllerInput, type PartState } from './vrControllerParts';
 
 export type ControllerHand = 'left' | 'right';
 
@@ -64,6 +65,10 @@ export interface ControllerModelNode {
   place(origin: PoseVec, rotation: PoseQuat): void;
   setEnabled(on: boolean): void;
   dispose(): void;
+  /** Moves each part to where the gamepad says it is, and lights the ones a finger rests on. */
+  setInput?(parts: Record<string, PartState>): void;
+  /** The moving parts this model has, by the name their nodes share. */
+  parts?(): string[];
 }
 
 /** Where a hand holds its controller, in the scene. */
@@ -76,9 +81,9 @@ export interface ControllerModels {
   /**
    * Draws the hand's controller where it is held, and says whether it did. False means the caller draws its
    * plain shape: the model has not arrived, could not be fetched, there is none for this controller, or the
-   * headset reports no grip to hold it at.
+   * headset reports no grip to hold it at. `input` is the hand's gamepad: the model's parts move with it.
    */
-  show(hand: ControllerHand, profiles: readonly string[] | undefined | null, grip: ControllerGrip | undefined | null): boolean;
+  show(hand: ControllerHand, profiles: readonly string[] | undefined | null, grip: ControllerGrip | undefined | null, input?: ControllerInput | null): boolean;
   /** The hand has gone: its model is out of sight. */
   hide(hand: ControllerHand): void;
   dispose(): void;
@@ -121,7 +126,7 @@ export function createControllerModels(deps: { load(url: string, hand: Controlle
   };
 
   return {
-    show(hand, profiles, grip): boolean {
+    show(hand, profiles, grip, input): boolean {
       if (disposed) return false;
       const h = held[hand];
       const profile = chooseControllerProfile(profiles);
@@ -131,6 +136,8 @@ export function createControllerModels(deps: { load(url: string, hand: Controlle
         return false;
       }
       h.node.place(grip.origin, grip.rotation);
+      // Its trigger, buttons and stick, where the hand has them; a headset that gives no gamepad leaves them at rest.
+      if (input) h.node.setInput?.(partStates(hand, input));
       h.node.setEnabled(true);
       return true;
     },

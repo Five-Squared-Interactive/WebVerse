@@ -38,6 +38,7 @@ in this order:
 | `state` | 16 to 128 characters of `A-Z a-z 0-9 _ -`, made fresh by the client. The service gives it back unchanged. It is not a secret and grants nothing; it lets the client tell its own return from a link someone made up. |
 | `name` | The world's name as the visitor wrote it. Optional, at most 200 characters. |
 | `visibility` | `public` or `restricted` (only people the owner allows). Optional; `public` when absent. |
+| `picture` | The path of one of the files in `manifest`, which is a picture the client took of the world for its card. Optional. See "The picture" below. |
 | `manifest` | JSON: `{"files":[{"path":"index.veml","bytes":812}, ...]}`. Every file of the world folder, by its path inside the folder and its size. `index.veml` is among them. |
 | `file` | One part per file, the bytes alone, in the manifest's order. |
 
@@ -221,6 +222,19 @@ of this file); a form with no `version` is version 1, which sent files before si
 and which the reference service no longer takes. A service refuses a version it does
 not know, and ignores a field it does not know. A client ignores a key in the return
 that it does not know. There is no version in the return yet.
+
+**The picture.** A world made from a file has no picture of its own, so a client may
+take one as the visitor asks for a link: the view they have, as a JPEG of at most 2 MB.
+It sends it as one more file of the world, `thumbnail.jpg`, names that file in the
+world's document as its `preview`, and says which file it is in `picture`. A client
+does this only for a world that names no preview and has no file of that name, and
+never for a world it sends as `restricted`. A service that knows the field keeps the
+file only when the world is posted for anyone and the file is a picture it would take
+from the world's owner (the reference service: PNG, JPEG or WebP by its bytes, at most
+2 MB, under the name `thumbnail.` and its kind); otherwise it leaves that one file out
+and posts the world without it. It never refuses a world over its picture. A service
+that does not know the field ignores it, as any field it does not know, and keeps the
+file as one of the world's own. A form with no `picture` is taken as before.
 
 **The world must be readable from another site.** A client opens the returned `world`
 from another origin (often a frame of its own), so every file of the world has to be served with

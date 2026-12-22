@@ -1,0 +1,13 @@
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <!-- A floor and one script that says it ran: the smallest world whose scripts need the script engine. -->
+  <metadata>
+    <title>Scripted Floor</title>
+    <script src="scripted-floor.js"/>
+  </metadata>
+  <environment>
+    <entry-point id="default"><position x="0" y="0" z="4"/><rotation x="0" y="0" z="0" w="1"/></entry-point>
+    <primitive tag="floor" shape="plane">
+      <transform><position x="0" y="0" z="0"/><rotation x="0" y="0" z="0" w="1"/><scale x="40" y="1" z="40"/></transform>
+    </primitive>
+  </environment>
+</veml>

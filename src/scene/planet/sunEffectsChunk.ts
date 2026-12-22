@@ -118,7 +118,18 @@ export function sunInSight(scene: Scene, eye: { x: number; y: number; z: number 
  * what is brighter than white (a high-dynamic-range sky's sun) glows as bright as it is. A planet's view does not ask
  * for it: its sky is drawn for the screen, and its bloom is of that.
  */
-export function createSunEffects(scene: Scene, camera: Camera, opts: { engineKind?: string; bloom: boolean; hdr?: boolean }): SunEffectsHandle {
+/**
+ * The view's anti-aliasing samples under the bloom's passes. The scene is drawn into the pipeline's own picture,
+ * not the canvas, so the canvas's anti-aliasing no longer reaches it: without its own samples every edge would be
+ * jagged. Never more than the device has. A planet's view leaves it at one: its temporal anti-aliasing smooths
+ * the edges, over frames.
+ */
+export function bloomSamples(asked: number | undefined, deviceMost: number | undefined): number {
+  const want = asked !== undefined && Number.isFinite(asked) && asked > 1 ? Math.floor(asked) : 1;
+  return Math.max(1, Math.min(want, deviceMost !== undefined && Number.isFinite(deviceMost) ? deviceMost : 1));
+}
+
+export function createSunEffects(scene: Scene, camera: Camera, opts: { engineKind?: string; bloom: boolean; hdr?: boolean; samples?: number }): SunEffectsHandle {
   const emitter = new TransformNode('sunFlareEmitter', scene);
   const system = new LensFlareSystem('sunFlare', emitter, scene);
   // The view says how much of the sun is in view; the system's own picking would test every mesh each frame.
@@ -141,6 +152,7 @@ export function createSunEffects(scene: Scene, camera: Camera, opts: { engineKin
     pipeline = new DefaultRenderingPipeline('planetBloom', true, scene, [camera]);
     pipeline.imageProcessingEnabled = opts.hdr === true;
     pipeline.fxaaEnabled = false;
+    pipeline.samples = bloomSamples(opts.samples, scene.getEngine().getCaps().maxMSAASamples);
     pipeline.bloomEnabled = true;
     pipeline.bloomThreshold = opts.hdr ? BLOOM_THRESHOLD_LINEAR : 0.8;
     pipeline.bloomKernel = 64;

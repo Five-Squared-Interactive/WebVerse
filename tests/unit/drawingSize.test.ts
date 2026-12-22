@@ -133,9 +133,12 @@ describe('both render loops use them', () => {
       expect(source).toMatch(/watchDrawingSize\(engine,/);
       // The window-only resize it replaces is gone.
       expect(source).not.toMatch(/addEventListener\('resize', onResize\)/);
-      // The one draw is behind the gate, timed, and the loop keeps counting frames either way.
+      // The one draw is behind the gate, timed, and the loop keeps counting frames either way. The gate is asked once,
+      // before the scripts tick, so a world's frame callbacks run only on frames that are drawn.
       expect(source.match(/scene\.render\(\)|renderTimed\(scene\)/g)).toHaveLength(1);
-      expect(source).toMatch(/if \(.*\bdraw\(\)\) renderTimed\(scene\);/);
+      expect(source.match(/\bdraw\(\)/g)).toHaveLength(1);
+      expect(source).toMatch(/const drawsFrame = .*\bdraw\(\);[\s\S]*session\.tickScripts\(.*, drawsFrame\);/);
+      expect(source).toMatch(/if \(drawsFrame\) renderTimed\(scene\);/);
     });
   }
 });

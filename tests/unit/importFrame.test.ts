@@ -206,7 +206,7 @@ describe('the frame that shows a world made from a file', () => {
   });
 
   /** An import frame page inside an outer page, with the staging and the session handed in. */
-  function frame(o: { loads?: boolean; stageFails?: boolean; top?: boolean; host?: string; converts?: 'shown' | 'not shown' | 'fails'; vr?: boolean; hosted?: boolean } = {}) {
+  function frame(o: { loads?: boolean; stageFails?: boolean; top?: boolean; host?: string; converts?: 'shown' | 'not shown' | 'fails'; vr?: boolean; hosted?: boolean; picture?: () => Promise<Uint8Array | null> } = {}) {
     // Under a host: the one port its host handed it at start, on which the visitor's files come and the world goes back.
     const portListeners: Array<(e: { data: unknown }) => void> = [];
     const onPort: unknown[] = [];
@@ -245,6 +245,7 @@ describe('the frame that shows a world made from a file', () => {
           return { ok: o.loads !== false } as VemlParseResult;
         },
         clearWorld: () => void (cleared += 1),
+        ...(o.picture ? { picture: o.picture } : {}),
       },
       async (files) => {
         if (o.stageFails) throw new Error('no service workers');
@@ -391,6 +392,28 @@ describe('the frame that shows a world made from a file', () => {
       expect(f.converted).toEqual([]);
       expect(f.said.at(-1)).toEqual({ type: 'import', state: 'failed' });
     });
+  });
+
+  it('asked for a picture of the view, answers on the port with the bytes the engine gave, or with none', async () => {
+    const shot = new Uint8Array([0xff, 0xd8, 0xff, 7]);
+    const answers = (f: ReturnType<typeof frame>): unknown[] => f.onPort.filter((m) => m !== null && typeof m === 'object' && 'picture' in (m as object));
+    const taking = frame({ hosted: true, picture: async () => shot });
+    taking.deliverOnPort({ [IMPORT_HANDOFF_TAG]: 1, ask: 'picture' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(answers(taking)).toEqual([{ [IMPORT_HANDOFF_TAG]: 1, picture: shot }]);
+    // The question opens nothing and converts nothing.
+    expect(taking.staged).toEqual([]);
+    expect(taking.converted).toEqual([]);
+
+    const failing = frame({ hosted: true, picture: async () => { throw new Error('no context'); } });
+    failing.deliverOnPort({ [IMPORT_HANDOFF_TAG]: 1, ask: 'picture' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(answers(failing)).toEqual([{ [IMPORT_HANDOFF_TAG]: 1, picture: null }]);
+
+    const without = frame({ hosted: true });
+    without.deliverOnPort({ [IMPORT_HANDOFF_TAG]: 1, ask: 'picture' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(answers(without)).toEqual([{ [IMPORT_HANDOFF_TAG]: 1, picture: null }]);
   });
 
   it('stops listening when disposed', () => {

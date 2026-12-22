@@ -65,6 +65,19 @@ describe('the settings menu (#422 test 4)', () => {
     expect(panel().textContent).toMatch(/next visit/i);
   });
 
+  it('signed in on the page, shows the name others see, the same as the label over the avatar, and keeps it from being changed here', () => {
+    const { data } = setup({ signedInName: 'dyfi' });
+    openByButton();
+    const name = q<HTMLInputElement>('[data-webverse-menu-field="name"]')!;
+    expect(name.value).toBe('dyfi');
+    expect(name.readOnly).toBe(true);
+    expect(panel().textContent).toMatch(/signed in with/);
+    name.value = 'Someone else';
+    name.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(data.get(VISITOR_NAME_KEY)).toBe('Anonymous Otter');
+    expect(name.value).toBe('dyfi');
+  });
+
   it('a blank name is refused and the old one stays', () => {
     const { data } = setup();
     openByButton();

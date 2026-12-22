@@ -116,7 +116,8 @@ describe('the visitor’s quality level reaches a world’s models', () => {
 
     level = 'low';
     await frame(session);
-    expect(glbs(seen)).toEqual(['hall-light.glb', 'hall.glb', 'lamp.glb']);
+    // The fetch is asked for on that frame and lands a few turns later; on a busy machine more than 20 ms later.
+    await vi.waitFor(() => expect(glbs(seen)).toEqual(['hall-light.glb', 'hall.glb', 'lamp.glb']));
     expect(seen.filter((u) => u.endsWith('index.veml'))).toHaveLength(1);
     expect(session.active().scene).toBe(scene);
     expect(session.state().entities.map((e) => e.tag).sort()).toEqual(['floor', 'hall', 'lamp']);

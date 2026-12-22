@@ -27,7 +27,7 @@
 // bundler may move into first paint, so the ray toward the sun is the effects
 // chunk's to cast, and directions are handed on as the engine made them.
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector';
-import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import type { TargetCamera } from '@babylonjs/core/Cameras/targetCamera';
 import type { Scene } from '@babylonjs/core/scene';
 import { exposureOf, type Exposure } from '../planet/eye';
 import { gradeOf } from '../planet/gradeFocus';
@@ -43,7 +43,7 @@ interface Point {
 
 /** The effects chunk as this module asks for it: `hdr` draws the scene in high dynamic range under the bloom. */
 export interface ViewEffectsModule {
-  createSunEffects(scene: Scene, camera: FreeCamera, opts: { engineKind?: string; bloom: boolean; hdr?: boolean }): SunEffectsHandle;
+  createSunEffects(scene: Scene, camera: TargetCamera, opts: { engineKind?: string; bloom: boolean; hdr?: boolean; samples?: number }): SunEffectsHandle;
   /** Whether nothing stands between the eye and the sun, as far as `reach`: glass and a backdrop do not. */
   sunInSight?(scene: Scene, eye: Point, toward: Point, reach: number): boolean;
 }
@@ -90,7 +90,7 @@ export function viewAsk(hint: HintReader, allowed: { exposure: boolean; bloom: b
 
 export interface ViewLookOptions {
   scene: Scene;
-  camera: FreeCamera;
+  camera: TargetCamera;
   engineKind?: string;
   /** The world's hints, read each frame: a script may change them. */
   hint: HintReader;
@@ -119,6 +119,8 @@ export interface ViewLook {
   dispose(): void;
 }
 
+/** The anti-aliasing samples the bloom's picture is drawn with, where the device has them. */
+export const VIEW_SAMPLES = 4;
 /** How many frames pass between looks for something in front of the sun. */
 const SUN_SIGHT_EVERY = 6;
 /** A direction for the passes that are handed one and, with no sun, do not read it. */
@@ -207,7 +209,8 @@ export function createViewLook(o: ViewLookOptions): ViewLook {
           const m = await loadEffects();
           if (gone || mine !== epoch || effects) return;
           sight = m.sunInSight;
-          effects = m.createSunEffects(scene, camera, { ...kind, bloom: withBloom, hdr: withBloom });
+          // The bloom draws the scene into a picture of its own, which keeps its edges smooth with samples of its own.
+          effects = m.createSunEffects(scene, camera, { ...kind, bloom: withBloom, hdr: withBloom, samples: VIEW_SAMPLES });
           effectsBloom = withBloom;
         } catch (err) {
           effectsFailed = true;

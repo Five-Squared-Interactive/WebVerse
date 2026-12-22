@@ -12,7 +12,9 @@
  * viewer, its buttons are on top, and a left is a left. `&turn=90` turns
  * them a quarter turn to be seen from the side; `&tilt=1` tips them forward
  * and rolls them a little, as a hand holds them; `&only=<profile>` holds one
- * pair alone, close, to be seen large.
+ * pair alone, close, to be seen large. `&press=trigger,x`, `&trigger=0.5`,
+ * `&squeeze=0.5`, `&stick=0.8,-1` and `&touch=y,thumbrest` press, tilt and
+ * touch, as a hand would.
  *
  * It draws in the world's own scene, so it needs nothing of the engine that
  * the page has not already loaded. Opened with
@@ -23,6 +25,7 @@ import { EngineStore } from '@babylonjs/core/Engines/engineStore';
 import type { Scene } from '@babylonjs/core/scene';
 import { loadControllerModel } from './vrControllerLoader';
 import { CONTROLLER_PROFILES, controllerModelUrl } from './vrControllerModels';
+import { inputFromAddress, partStates } from './vrControllerParts';
 import type { PoseQuat } from './xrPose';
 
 /** How far apart the two hands are held, how far each pair stands from the next, and how far off and how low. */
@@ -152,6 +155,9 @@ async function run(doc: Document, search: string, note: HTMLElement, status: Sta
           new Promise<never>((_, no) => setTimeout(() => no(new Error(`no answer in ${MODEL_WAIT_MS / 1000} s, while ${status.state}`)), MODEL_WAIT_MS)),
         ]);
         node.place(origin, rotation);
+        // Pressed, tilted and touched as the address asks, to see the parts move without a headset.
+        const input = inputFromAddress(search, hand);
+        if (input) node.setInput?.(partStates(hand, input));
         node.setEnabled(true);
         status.shown++;
       } catch (err) {

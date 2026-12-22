@@ -47,6 +47,14 @@ describe('what the frame writes, the page reads', () => {
     expect(readFrameMessage(tagged({ type: 'status', state: 'loading', url: at, vr: true }))).toEqual({ type: 'status', state: 'loading', url: at });
   });
 
+  it('that the world has taken the pointer is one word on a status that the place was entered, and nothing else', () => {
+    const at = 'https://worlds.example/a.veml';
+    expect(readFrameMessage(tagged({ type: 'status', state: 'entered', url: at, pointer: 'world' }))).toEqual({ type: 'status', state: 'entered', url: at, pointer: 'world' });
+    expect(readFrameMessage(tagged({ type: 'status', state: 'entered', url: at, vr: true, pointer: 'world' }))).toEqual({ type: 'status', state: 'entered', url: at, vr: true, pointer: 'world' });
+    for (const pointer of ['shell', true, 'World', {}]) expect(readFrameMessage(tagged({ type: 'status', state: 'entered', url: at, pointer }))).toEqual({ type: 'status', state: 'entered', url: at });
+    expect(readFrameMessage(tagged({ type: 'status', state: 'loading', url: at, pointer: 'world' }))).toEqual({ type: 'status', state: 'loading', url: at });
+  });
+
   it('a title too long for the bar is cut when written', () => {
     const written = frameMessage({ type: 'title', title: 'x'.repeat(MAX_TITLE_LENGTH + 50) });
     expect((written.title as string).length).toBe(MAX_TITLE_LENGTH);

@@ -541,3 +541,87 @@ describe('createDesktopInput.runHeld (Shift to run)', () => {
     expect(input.runHeld()).toBe(false);
   });
 });
+
+describe('a key a world’s script reads is the world’s, not the browser’s', () => {
+  /** Presses a key on the canvas and says whether the browser's own answer to it was cancelled. */
+  const press = (rig: Rig, key: string, code: string, more: Record<string, unknown> = {}): boolean => {
+    let cancelled = false;
+    rig.canvas.emit('keydown', { key, code, preventDefault: () => void (cancelled = true), ...more });
+    rig.canvas.emit('keyup', { key, code });
+    return cancelled;
+  };
+
+  it('cancels the browser’s default for a key the script has asked about, from the first press after it asked', () => {
+    const rig = makeRig();
+    const input = createDesktopInput(rig.canvas, rig.doc);
+    // Before the script has asked about any key, nothing is cancelled: F1 is still the browser's.
+    expect(press(rig, 'F1', 'F1')).toBe(false);
+    expect(input.isKeyDown('F1')).toBe(false);
+    expect(press(rig, 'F1', 'F1')).toBe(true);
+    expect(press(rig, 'F3', 'F3')).toBe(false);
+    input.isKeyDown('F3');
+    expect(press(rig, 'F3', 'F3')).toBe(true);
+    // Held down, it stays the world's: each repeat is cancelled too.
+    expect(press(rig, 'F1', 'F1', { repeat: true })).toBe(true);
+  });
+
+  it('never cancels a chord, whatever the script asked about', () => {
+    const rig = makeRig();
+    const input = createDesktopInput(rig.canvas, rig.doc);
+    for (const key of ['f', 'r', 'w', 'F1', 'Tab']) input.isKeyDown(key);
+    expect(press(rig, 'f', 'KeyF', { ctrlKey: true })).toBe(false);
+    expect(press(rig, 'r', 'KeyR', { metaKey: true })).toBe(false);
+    expect(press(rig, 'w', 'KeyW', { ctrlKey: true })).toBe(false);
+    expect(press(rig, 'F1', 'F1', { altKey: true })).toBe(false);
+    expect(press(rig, 'f', 'KeyF')).toBe(true);
+    // Shift is no chord: it is how a capital is typed.
+    input.isKeyDown('F');
+    expect(press(rig, 'F', 'KeyF', { shiftKey: true })).toBe(true);
+  });
+
+  it('never cancels the keys a visitor reloads, leaves or looks into the page with', () => {
+    const rig = makeRig();
+    const input = createDesktopInput(rig.canvas, rig.doc);
+    for (const key of ['F5', 'F11', 'F12', 'Escape', 'Tab']) {
+      input.isKeyDown(key);
+      expect(press(rig, key, key), key).toBe(false);
+    }
+  });
+
+  it('cancels nothing for a world that reads no keys, and forgets a world’s keys when it closes', () => {
+    const rig = makeRig();
+    const input = createDesktopInput(rig.canvas, rig.doc);
+    for (const [key, code] of [['F1', 'F1'], ['a', 'KeyA'], ['Enter', 'Enter'], ['ArrowUp', 'ArrowUp']]) expect(press(rig, key!, code!), key).toBe(false);
+    input.isKeyDown('F1');
+    expect(press(rig, 'F1', 'F1')).toBe(true);
+    input.forgetKeys();
+    expect(press(rig, 'F1', 'F1')).toBe(false);
+  });
+
+  it('remembers a bounded number of keys', () => {
+    const rig = makeRig();
+    const input = createDesktopInput(rig.canvas, rig.doc);
+    for (let i = 0; i < 500; i++) input.isKeyDown(`k${i}`);
+    expect(press(rig, 'k0', 'K0')).toBe(true);
+    expect(press(rig, 'k499', 'K499')).toBe(false);
+  });
+
+  it('leaves walking’s jump key as it was: cancelled while it means jump, with no script asking', () => {
+    const rig = makeRig();
+    createDesktopInput(rig.canvas, rig.doc);
+    expect(press(rig, ' ', 'Space')).toBe(false);
+    lock(rig);
+    expect(press(rig, ' ', 'Space')).toBe(true);
+  });
+
+  it('still tells the script every key, cancelled or not', () => {
+    const rig = makeRig();
+    const seen: string[] = [];
+    const input = createDesktopInput(rig.canvas, rig.doc, (kind, key) => void (kind === 'down' && seen.push(key)));
+    input.isKeyDown('F1');
+    press(rig, 'F1', 'F1');
+    press(rig, 'F5', 'F5');
+    press(rig, 'f', 'KeyF', { ctrlKey: true });
+    expect(seen).toEqual(['F1', 'F5', 'f']);
+  });
+});

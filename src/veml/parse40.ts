@@ -66,7 +66,7 @@ import type {
   Transform as Transform40,
 } from '@fivesqd/veml-parse';
 import type { VemlParseResult, VemlParseWarning } from './parser';
-import type { VemlControlFlags, VemlFogVolume, VemlLiteProceduralSky, VemlWater, VemlWaterBlocker, VemlWaterBody, VemlWaterColor } from './documentModel';
+import type { VemlControlFlags, VemlFogVolume, VemlMark, VemlLiteProceduralSky, VemlWater, VemlWaterBlocker, VemlWaterBody, VemlWaterColor } from './documentModel';
 import { createFogReader, type FogReader } from './fogProfile';
 import { readPlanetProfile } from './planetProfile';
 import { validateHint } from './clientHintsVocabulary';
@@ -263,7 +263,7 @@ const SHAPE_TO_TYPE: Record<string, VemlPrimitiveType> = {
 // `sky` is implemented below (the mapping onto the procedural-sky arm) and
 // was missing from this set, so a declared sky profile was reported as
 // unimplemented while it rendered. The set and the mappings must agree.
-const SHELL_IMPLEMENTED_PROFILES: ReadonlySet<string> = new Set(['lighting', 'sky', 'environment', 'client-hints', 'water', 'planet', 'fog']);
+const SHELL_IMPLEMENTED_PROFILES: ReadonlySet<string> = new Set(['lighting', 'sky', 'environment', 'client-hints', 'water', 'planet', 'fog', 'marks']);
 
 /**
  * The document's prototypes by name (§6.4 Resolution: first declaration
@@ -283,6 +283,16 @@ interface MapCtx {
   fog?: FogReader;
   /** The document declares the vehicles profile: an entity's `car` is kept for it. */
   vehicles?: boolean;
+  /** The document declares the marks profile: its elements are kept, as written, for the marks chunk. */
+  marks?: boolean;
+}
+
+const MARK_TAGS = /^(line|points|label)$/;
+
+/** The `marks` profile's elements among an element's unknown children, as a field to spread, when the profile is declared. */
+function marksOf(ctx: MapCtx, unknown: readonly OpaqueNode[]): { marks?: VemlMark[] } {
+  const marks = ctx.marks ? unknown.filter((n) => MARK_TAGS.test(n.tag)).map((n) => ({ kind: n.tag as VemlMark['kind'], attributes: n.attributes })) : [];
+  return marks.length > 0 ? { marks } : {};
 }
 
 /** An entity's `fog:volume`s, as a field to spread, when the profile is declared and it carries any. */
@@ -405,6 +415,7 @@ function mapEntity(e: EntityNode, ctx: MapCtx): VemlEntity | undefined {
     children: mapEntities(e.children, ctx),
     synchronizer: e.synchronizer,
     ...vehicleCarOf(ctx, e.unknown),
+    ...marksOf(ctx, e.unknown),
     placementSockets: e.placementSockets.map((s) => ({
       position: s.position,
       rotation: s.rotation,
@@ -466,6 +477,7 @@ function mapEntity(e: EntityNode, ctx: MapCtx): VemlEntity | undefined {
         type: 'html',
         url: h.url ? { raw: h.url, resolved: resolveWorldUri(h.url, ctx.worldDocUrl) } : undefined,
         onMessage: h.onMessage,
+        ...(h.screen ? { screen: h.screen } : {}),
       };
       return entity;
     }
@@ -558,6 +570,7 @@ function mapDocument(
   const controlFlags = controlFlagsFrom(hints);
   const water = waterProfile(doc, ctx);
   if (doc.metadata.profiles.includes('fog')) ctx.fog = createFogReader(ctx.warnings);
+  if (doc.metadata.profiles.includes('marks')) ctx.marks = true;
   const fog = ctx.fog?.fog(env.unknown);
   const fogVolumes = ctx.fog?.volumes(env.unknown);
   // A declared profile's `car` is implemented: the core parser's unknown-element warning for it is withdrawn.
@@ -624,6 +637,13 @@ function mapDocument(
   const entities = mapEntities(env.entities, ctx);
   // After every entity has given up its volumes: the profile's elements are known, not unknown.
   ctx.fog?.finish();
+  // A declared marks profile's elements are implemented: the core parser's unknown-element warnings for them are withdrawn.
+  if (ctx.marks) {
+    for (let i = warnings.length - 1; i >= 0; i -= 1) {
+      const w = warnings[i]!;
+      if (w.name === 'veml:2:unknown-element' && /^<(line|points|label)>$/.test(w.path ?? '')) warnings.splice(i, 1);
+    }
+  }
 
   return {
     declaredVersion: '4.0',
@@ -680,6 +700,7 @@ function mapDocument(
       ...(planet === undefined ? {} : { planet }),
       ...(fog === undefined ? {} : { fog }),
       ...(fogVolumes === undefined ? {} : { fogVolumes }),
+      ...marksOf(ctx, env.unknown),
       entities,
     },
   };

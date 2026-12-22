@@ -56,6 +56,115 @@ declare interface LightProperties {
   outerSpotAngle?: number;
   temperature?: number;
 }
+/** Where a world's own camera starts: its place, its turn, its vertical field of view in degrees, and its own planes. */
+declare interface WorldCameraOptions {
+  position?: Vector3;
+  rotation?: Quaternion;
+  fov?: number;
+  near?: number;
+  far?: number;
+}
+/** What every mark may be made with: the entity that carries it (the world's own coordinates without one), whether nearer content hides it, whether it is drawn, and whether its colour is added to what is behind it. */
+declare interface MarkOptions {
+  entity?: BaseEntity | null;
+  occluded?: boolean;
+  visible?: boolean;
+  opacity?: number;
+  additive?: boolean;
+  color?: Color;
+}
+/** A line through its points: width, dash and gap in pixels; a dash of 0 is solid. */
+declare interface LineOptions extends MarkOptions {
+  points?: Vector3[] | number[];
+  closed?: boolean;
+  width?: number;
+  dash?: number;
+  gap?: number;
+}
+/** A set of points: each one's colour and size in pixels, or the set's; at infinity only directions count; soft fades each point to nothing at its rim; src names a glTF file of points. */
+declare interface PointsOptions extends MarkOptions {
+  points?: Vector3[] | number[];
+  colors?: Color[] | number[];
+  sizes?: number[];
+  size?: number;
+  atInfinity?: boolean;
+  soft?: boolean;
+  src?: string;
+  integrity?: string;
+}
+/** A label: its text, the point it is pinned to, its height in pixels, and which side of the point it sits on. */
+declare interface LabelOptions extends MarkOptions {
+  text?: string;
+  point?: Vector3;
+  size?: number;
+  anchor?: 'above' | 'below' | 'left' | 'right' | 'center';
+}
+/** A grid of points, row by row: three numbers a point in positions, one a point in shade (0 to 1, default 1), and the surface's colour (default white). */
+/** A ramp of 2 to 8 colours for a grid's values from low to high, drawn inside a circle about center in the entity's own frame. */
+declare interface GridRamp {
+  low: number;
+  high: number;
+  colors: Color[];
+  center: Vector3;
+  radius: number;
+  opacity?: number;
+  /** Values outside low to high: the nearer end's colour (the default), or none. */
+  outside?: 'clamp' | 'none';
+  /** False lays the ramp over the shaded surface as given; true, the default, lets shade multiply it. */
+  shaded?: boolean;
+  /** The width over which the ramp fades out at the circle's edge; 0, the default, is a hard edge. */
+  edge?: number;
+}
+/** A picture repeated across a grid every tile units of the entity's own x and z, multiplied over it about a middle grey. */
+declare interface GridDetail {
+  image: string;
+  tile: number;
+  strength?: number;
+  /** Where the entity's origin is on the ground the picture tiles: set it as you move the entity, and the picture stays put. */
+  offset?: Vector3;
+}
+/** A picture multiplied over a grid: one byte a pixel (a grey) or four, row by row, up to 2048 a side. */
+declare interface GridShadeMap {
+  width: number;
+  height: number;
+  pixels: Uint8Array;
+}
+declare interface GridOptions {
+  columns: number;
+  rows: number;
+  positions: Float32Array;
+  shade?: Float32Array;
+  color?: Color;
+}
+/** A page a script makes: its address, the rectangle of the view it is drawn in (or its place and size in the world), whether it lets presses through to the world, and the action its messages fire. */
+declare interface HtmlPageOptions {
+  url: string;
+  screen?: [number, number, number, number];
+  passThrough?: boolean;
+  position?: Vector3;
+  rotation?: Quaternion;
+  size?: Vector3;
+  parent?: BaseEntity;
+  tag?: string;
+  id?: string;
+  onMessage?: string;
+}
+/** The types a world may save and open: none is run by a system or shown as a page by a browser. */
+type FileType = 'text/plain' | 'text/csv' | 'application/json' | 'image/png' | 'image/jpeg' | 'application/octet-stream';
+/** The one file the visitor picked: its own name (never a path), its type, its length in bytes, and its contents as text or as bytes. */
+declare interface OpenedFile {
+  name: string;
+  type: FileType;
+  size: number;
+  text?: string;
+  bytes?: ArrayBuffer;
+}
+/** A captured picture's size in pixels (64 to 2048 a side) and its image type. */
+declare interface PictureOptions {
+  width?: number;
+  height?: number;
+  type?: 'image/png' | 'image/jpeg';
+}
 
 declare namespace world {
   namespace actions {
@@ -76,49 +185,79 @@ type InteractionStateValue = (typeof InteractionState)[keyof typeof InteractionS
 
 declare class BaseEntity {
   constructor(id: string);
+  ClearHole(): boolean;
   Compare(other: BaseEntity): boolean;
   Delete(): boolean;
   GetChildren(): BaseEntity[];
   GetEulerRotation(local: boolean): Vector3 | null;
   GetHighlight(): boolean;
   GetInteractionState(): unknown;
+  GetLitEntities(): BaseEntity[] | null;
+  GetNodeEmissive(name: string): { color: Color; strength: number } | null;
+  GetNodeNames(): string[];
+  GetNodeTransform(name: string): { position: Vector3; rotation: Quaternion } | null;
+  GetNodeVisible(name: string): boolean | null;
   GetParent(): BaseEntity | null;
   GetPhysicalProperties(): EntityPhysicalProperties | null;
   GetPosition(local: boolean): Vector3 | null;
   GetRotation(local: boolean): Quaternion | null;
   GetScale(): Vector3 | null;
+  GetScreen(): [number, number, number, number] | null;
   GetSize(): Vector3 | null;
   GetSolid(): boolean | null;
   GetSoundNames(): string[];
+  GetSunlight(): number | null;
   GetText(): string | null;
   GetTransform(): unknown;
   GetVisibility(): boolean;
   IsScreenCanvas(): boolean;
   Jump(amount: number, discardIfFalling?: boolean): boolean;
+  LeaveNextPress(): boolean;
   MakeScreenCanvas(synchronize?: boolean): boolean;
   MakeWorldCanvas(): boolean;
   Move(amount: Vector3): boolean;
   PlaceCameraOn(): boolean;
   PlaySound(name?: string): boolean;
+  PostMessage(data: unknown): boolean;
+  SetCopies(copies: Float32Array | null, floats?: 11 | 13): boolean;
+  SetCopiesFrom(plugin: string, name: string, count: number, floats?: 11 | 13): Promise<boolean>;
   SetEulerRotation(euler: Vector3, local: boolean, synchronizeChange?: boolean): boolean;
+  SetGridDetail(detail: GridDetail | null): boolean;
+  SetGridPositions(positions: Float32Array): boolean;
+  SetGridPositionsFrom(plugin: string, name: string): Promise<boolean>;
+  SetGridRamp(ramp: GridRamp | null): boolean;
+  SetGridShade(shade: Float32Array): boolean;
+  SetGridShadeFrom(plugin: string, name: string): Promise<boolean>;
+  SetGridShadeMap(map: GridShadeMap | null): boolean;
+  SetGridShadeMapFrom(plugin: string, name: string, width: number, height: number, channels?: 1 | 4): Promise<boolean>;
+  SetGridValues(values: Float32Array): boolean;
+  SetGridValuesFrom(plugin: string, name: string): Promise<boolean>;
   SetHighlight(highlight: boolean): boolean;
+  SetHole(center: Vector3, rotation: Quaternion | null, halfX: number, halfY: number, depth?: number, shape?: 'box' | 'round'): boolean;
   SetInteractionState(state: InteractionStateValue): boolean;
   SetLightProperties(props: LightProperties): boolean;
   SetLightProperties(color: Color, temperature: number, intensity: number): boolean;
   SetLightProperties(range: number, intensity: number): boolean;
   SetLightProperties(range: number, innerSpotAngle: number, outerSpotAngle: number, color: Color, temperature: number, intensity: number): boolean;
   SetLightType(type: LightTypeValue): boolean;
+  SetLitEntities(entities: BaseEntity[] | null): boolean;
+  SetNodeEmissive(name: string, color?: Color | null, strength?: number | null): boolean;
+  SetNodeTransform(name: string, position?: Vector3 | null, rotation?: Quaternion | null): boolean;
+  SetNodeVisible(name: string, visible: boolean): boolean;
   SetParent(parent: BaseEntity | null): boolean;
   SetPhysicalProperties(properties: EntityPhysicalProperties): boolean;
   SetPosition(position: Vector3, local: boolean): boolean;
   SetRotation(rotation: Quaternion, local: boolean): boolean;
   SetScale(scale: Vector3): boolean;
+  SetScreen(rect?: [number, number, number, number] | null): boolean;
   SetSize(size: Vector3, synchronizeChange?: boolean): boolean;
   SetSolid(solid: boolean): boolean;
   SetSoundVolume(volume: number, name?: string): boolean;
+  SetSunlight(share: number): boolean;
   SetText(text: string): boolean;
   SetVisibility(visible: boolean): boolean;
   StopSound(name?: string): boolean;
+  TakeNextPress(): Promise<{ x: number; y: number } | null>;
 }
 
 declare class ButtonEntity extends BaseEntity {
@@ -129,7 +268,10 @@ declare class ButtonEntity extends BaseEntity {
 
 declare namespace Camera {
   function AddCameraFollower(entity: BaseEntity | null): boolean;
-  function AttachToEntity(entity: BaseEntity | null, offset: number): boolean;
+  function AttachToEntity(entity: BaseEntity | null, offset?: Vector3): boolean;
+  function Create(options?: WorldCameraOptions): WorldCamera | null;
+  function GetAll(): WorldCamera[];
+  function GetFieldOfView(): number | null;
   function GetPosition(local: boolean): Vector3 | null;
   function GetRotation(local: boolean): Quaternion | null;
   function RemoveCameraFollower(entity: BaseEntity | null): boolean;
@@ -202,10 +344,23 @@ declare class EntityPhysicalProperties {
 }
 
 declare namespace Environment {
+  function GetSun(): Vector3 | null;
   function SetEnvironmentMap(src: string, options?: EnvironmentMapOptions): boolean;
   function SetSky(options?: SkyOptions): boolean;
   function SetSkyTexture(url: string): boolean;
   function SetSolidColorSky(color: Color): boolean;
+  function SetSun(direction: Vector3 | null): boolean;
+}
+
+declare namespace File {
+  function GetLimits(): { saveBytes: number; openBytes: number; nameLength: number } | null;
+  function Open(types?: FileType | FileType[], as?: 'text' | 'bytes'): Promise<OpenedFile | null>;
+  function Save(name: string, data: string | ArrayBuffer | ArrayBufferView | Picture, type?: FileType): Promise<boolean>;
+}
+
+declare class HTMLEntity extends BaseEntity {
+  constructor(id: string);
+  static Create(options: HtmlPageOptions): BaseEntity | null;
 }
 
 declare class ImageEntity extends BaseEntity {
@@ -217,6 +372,7 @@ declare class ImageEntity extends BaseEntity {
 declare namespace Input {
   const IsVR: boolean;
   function AddRigFollower(entity: BaseEntity | null): boolean;
+  function GetGamepad(index: number): { buttons: number[]; axes: number[] } | null;
   function GetKeyValue(key: string): string | null;
   function GetLookValue(): Vector2;
   function GetMoveValue(): Vector2;
@@ -249,6 +405,30 @@ declare namespace Logging {
   function LogWarning(message: string): void;
 }
 
+declare class Mark {
+  constructor(id: string);
+  Remove(): boolean;
+  SetAdditive(on: boolean): boolean;
+  SetColor(color: Color): boolean;
+  SetDash(dash: number, gap?: number): boolean;
+  SetEntity(entity: BaseEntity | null): boolean;
+  SetOccluded(on: boolean): boolean;
+  SetOpacity(opacity: number): boolean;
+  SetPoint(v: Vector3): boolean;
+  SetPoints(points: Vector3[] | number[], colors?: Color[] | number[] | null, sizes?: number[] | null): boolean;
+  SetSize(pixels: number): boolean;
+  SetSoft(on: boolean): boolean;
+  SetText(text: string): boolean;
+  SetVisible(on: boolean): boolean;
+  SetWidth(pixels: number): boolean;
+}
+
+declare namespace Marks {
+  function CreateLabel(options?: LabelOptions): Mark | null;
+  function CreateLine(options?: LineOptions): Mark | null;
+  function CreatePoints(options?: PointsOptions): Mark | null;
+}
+
 declare class MeshEntity extends BaseEntity {
   constructor(id: string);
   static Create(parent: BaseEntity | null, meshObject: string, meshResources: string[], position: Vector3, rotation?: Quaternion, a6?: unknown, a7?: unknown, a8?: unknown, a9?: unknown): MeshEntity;
@@ -263,6 +443,7 @@ declare class MeshEntity extends BaseEntity {
   static CreateCubeAsync(parent: BaseEntity | null, color: Color, position: Vector3, rotation?: Quaternion, id?: string): Promise<MeshEntity>;
   static CreateCylinder(parent: BaseEntity | null, color: Color, position: Vector3, rotation?: Quaternion, id?: string, onLoaded?: (entity: BaseEntity) => void): MeshEntity;
   static CreateCylinderAsync(parent: BaseEntity | null, color: Color, position: Vector3, rotation?: Quaternion, id?: string): Promise<MeshEntity>;
+  static CreateGrid(parent: BaseEntity | null, grid: GridOptions, position?: Vector3 | null, rotation?: Quaternion | null, id?: string | null, onLoaded?: (entity: BaseEntity) => void): MeshEntity | null;
   static CreatePlane(parent: BaseEntity | null, color: Color, position: Vector3, rotation?: Quaternion, id?: string, onLoaded?: (entity: BaseEntity) => void): MeshEntity;
   static CreatePlaneAsync(parent: BaseEntity | null, color: Color, position: Vector3, rotation?: Quaternion, id?: string): Promise<MeshEntity>;
   static CreatePrism(parent: BaseEntity | null, color: Color, position: Vector3, rotation?: Quaternion, id?: string, onLoaded?: (entity: BaseEntity) => void): MeshEntity;
@@ -275,6 +456,11 @@ declare class MeshEntity extends BaseEntity {
   static CreateTetrahedronAsync(parent: BaseEntity | null, color: Color, position: Vector3, rotation?: Quaternion, id?: string): Promise<MeshEntity>;
   static CreateTorus(parent: BaseEntity | null, color: Color, position: Vector3, rotation?: Quaternion, id?: string, onLoaded?: (entity: BaseEntity) => void): MeshEntity;
   static CreateTorusAsync(parent: BaseEntity | null, color: Color, position: Vector3, rotation?: Quaternion, id?: string): Promise<MeshEntity>;
+}
+
+declare class Picture {
+  constructor(info: { id: string; width: number; height: number; type: string });
+  Release(): boolean;
 }
 
 declare class Quaternion {
@@ -313,9 +499,13 @@ declare class TextEntity extends BaseEntity {
 
 declare namespace Time {
   function CallAsynchronously(fn: () => void): unknown;
+  function GetWorldClock(): { time: number; rate: number } | null;
+  function OnFrame(fn: (seconds: number) => void): UUID | null;
   function SetInterval(fn: () => void, seconds: number): boolean;
   function SetTimeout(fn: () => void, seconds: number): boolean;
+  function SetWorldClock(time: number | null, rate?: number): boolean;
   function StopInterval(id: string): boolean;
+  function StopOnFrame(id: UUID | string): boolean;
 }
 
 declare class UUID {
@@ -377,6 +567,33 @@ declare namespace World {
   function GetWorldLoadState(): string | null;
   function LoadWebPage(url: string): void;
   function LoadWorld(url: string): void;
+}
+
+declare class WorldCamera {
+  constructor(id: string);
+  AttachToEntity(entity: BaseEntity | null, offset?: Vector3, rotation?: Quaternion): boolean;
+  Capture(options?: PictureOptions): Promise<Picture | null>;
+  GetFieldOfView(): number | null;
+  GetPosition(): Vector3 | null;
+  GetRotation(): Quaternion | null;
+  Hide(): boolean;
+  LookAt(position: Vector3): boolean;
+  Remove(): boolean;
+  SetClipPlanes(near: number, far: number): boolean;
+  SetFieldOfView(degrees: number): boolean;
+  SetPosition(position: Vector3): boolean;
+  SetRate(perSecond: number): boolean;
+  SetRotation(rotation: Quaternion): boolean;
+  ShowInViewport(x: number, y: number, width: number, height: number): boolean;
+  ShowOnEntity(entity: BaseEntity | null, options?: { material?: string; width?: number; height?: number }): boolean;
+}
+
+declare namespace WorldServer {
+  function GetSendCounts(): { sent: number; dropped: number } | null;
+  function Request(plugin: string, verb: string, body: unknown): Promise<{ status: number; body: unknown } | null> | null;
+  function Send(plugin: string, verb: string, body?: unknown): boolean;
+  function Subscribe(plugin: string, topic: string, fn: (body: unknown, n: number) => void, options?: { rate?: number }): number | null;
+  function Unsubscribe(id: number): boolean;
 }
 
 declare namespace WorldStorage {

@@ -52,10 +52,10 @@ describe('the ?gpu-profile flag', () => {
 
 describe('the WebGPU device asks for timestamps only when profiling', () => {
   it('asks for nothing extra by default', () => {
-    expect(webgpuEngineOptions(false)).toEqual({ antialias: true });
+    expect(webgpuEngineOptions(false)).toEqual({ antialias: true, useHighPrecisionMatrix: true });
   });
   it('asks for the timestamp-query feature under the flag', () => {
-    expect(webgpuEngineOptions(true)).toEqual({ antialias: true, deviceDescriptor: { requiredFeatures: ['timestamp-query'] } });
+    expect(webgpuEngineOptions(true)).toEqual({ antialias: true, useHighPrecisionMatrix: true, deviceDescriptor: { requiredFeatures: ['timestamp-query'] } });
   });
 });
 

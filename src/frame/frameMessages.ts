@@ -34,10 +34,13 @@
  *            entered may.
  *   walking  `on`: the visitor has taken the pointer to walk and look, or
  *            has let it go. The page around the frame may put its own
- *            controls out of the way meanwhile.
+ *            controls out of the way meanwhile. In a world that moves its
+ *            own view and leaves the pointer free, `on` is said at each
+ *            press the visitor makes on the view, and off at Escape.
  *   dragging a file is being dragged over the frame, which the page around
  *            it cannot see; it may put a place to drop it over the frame.
  *            Nothing of the drag is in it.
+ *   vr       the visitor entered VR in the world in front. Nothing else is in it.
  *   place    `fragment`: where the visitor is inside the entered world, as
  *            the part of its address after `#` (a planet's `at=…&look=…`).
  *            The page around the frame puts it on the address it already
@@ -69,7 +72,7 @@ export type ImportState = 'ready' | 'opened' | 'failed';
 
 export type FrameMessage =
   | { type: 'ready' }
-  | { type: 'status'; state: FrameStatus; url: string; reason?: FailureReason; vr?: true }
+  | { type: 'status'; state: FrameStatus; url: string; reason?: FailureReason; vr?: true; pointer?: 'world' }
   | { type: 'title'; title: string }
   | { type: 'open'; url: string; gesture: boolean }
   | { type: 'import'; state: ImportState; vr?: true }
@@ -77,7 +80,10 @@ export type FrameMessage =
   | { type: 'dragging' }
   | { type: 'again'; vr?: true; webgl2?: true }
   | { type: 'bar'; action: 'back' | 'forward' | 'reload' | 'home' }
-  | { type: 'place'; fragment: string };
+  | { type: 'vr' }
+  | { type: 'place'; fragment: string }
+  /** The visitor asked to edit the world: the page asks its host for an edit pass (net/editPass.ts). It carries nothing. */
+  | { type: 'edit' };
 
 /** Whether `value` is a place a message may carry. */
 export const isPlace = (value: unknown): value is string => typeof value === 'string' && value.length <= MAX_PLACE_LENGTH && PLACE.test(value);
@@ -99,11 +105,13 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
     if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
     const fields = data as Record<string, unknown>;
     if (fields[FRAME_MESSAGE_TAG] !== FRAME_MESSAGE_VERSION) return null;
-    const { type, state, url, title, gesture, reason, on, vr, fragment } = fields;
+    const { type, state, url, title, gesture, reason, on, vr, fragment, pointer } = fields;
     if (type === 'walking') return typeof on === 'boolean' ? { type, on } : null;
     if (type === 'place') return isPlace(fragment) ? { type, fragment } : null;
     if (type === 'ready') return { type };
     if (type === 'dragging') return { type };
+    if (type === 'vr') return { type };
+    if (type === 'edit') return { type };
     if (type === 'bar') {
       const action = fields.action;
       return action === 'back' || action === 'forward' || action === 'reload' || action === 'home' ? { type, action } : null;
@@ -112,7 +120,7 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
     if (type === 'status') {
       if (!(state === 'loading' || state === 'entered' || state === 'failed') || !isAddress(url)) return null;
       // A reason is one of two words or it is not there: no text of the frame's own rides in on it.
-      if (state === 'entered' && vr === true) return { type, state, url, vr };
+      if (state === 'entered') return { type, state, url, ...(vr === true ? { vr } : {}), ...(pointer === 'world' ? { pointer } : {}) };
       return state === 'failed' && (reason === 'refused' || reason === 'unreachable' || reason === 'web-page') ? { type, state, url, reason } : { type, state, url };
     }
     if (type === 'title') return typeof title === 'string' && title.length <= MAX_TITLE_LENGTH ? { type, title } : null;
@@ -129,7 +137,7 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
 
 /** The text a message carries, in characters: what a frame is charged for sending it. */
 export function frameMessageSize(message: FrameMessage): number {
-  if (message.type === 'ready' || message.type === 'import' || message.type === 'walking' || message.type === 'dragging' || message.type === 'again' || message.type === 'bar') return 0;
+  if (message.type === 'ready' || message.type === 'import' || message.type === 'walking' || message.type === 'dragging' || message.type === 'vr' || message.type === 'again' || message.type === 'bar' || message.type === 'edit') return 0;
   if (message.type === 'place') return message.fragment.length;
   return message.type === 'title' ? message.title.length : message.url.length;
 }

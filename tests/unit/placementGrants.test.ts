@@ -45,7 +45,7 @@ function harness(o: { scopes?: (pass: string) => { status: number; body?: unknow
   const notices: string[] = [];
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
-    if (url === 'https://wos.example/.well-known/placement-writes.json') return new Response(JSON.stringify({ descriptions: [DESCRIPTION_URL] }));
+    if (url === 'https://wos.example/.well-known/placement-writes.json') return new Response(JSON.stringify({ descriptions: [DESCRIPTION_URL], documents: { [DESCRIPTION_URL]: ['https://worlds.example/w/garden/index.veml'] } }));
     if (url === GRANTS) {
       const auth = new Headers(init?.headers).get('authorization');
       asked.push({ url, auth });
@@ -63,6 +63,7 @@ function harness(o: { scopes?: (pass: string) => { status: number; body?: unknow
         : { policy: 'grants', issuer: 'https://passes.example', clientId: 'c', grants: GRANTS },
     },
     descriptionUrl: DESCRIPTION_URL,
+    documentUrl: 'https://worlds.example/w/garden/index.veml',
     snapshot: { world_seq: 1, placements: [], tombstones: [], tombstone_floor: 0, retention_floor: 1 },
     hint: () => 'auto',
     pass: o.pass ?? (() => 'pass-1'),

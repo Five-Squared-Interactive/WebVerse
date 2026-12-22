@@ -268,3 +268,32 @@ describe('a pointing hand’s ray is drawn only when it points at something it c
     expect(r.clickEntity).toHaveBeenCalledWith('wall');
   });
 });
+
+describe('a hand pointed up at the sky is not aiming anywhere', () => {
+  it('steeper than the angle that throws farthest, the arc is drawn and lands nowhere: letting go stays put', () => {
+    // Above half way to straight up a steeper aim only lands nearer, so it says nothing a lower one cannot;
+    // and pointing at the sky is how a visitor says "nowhere".
+    const r = rig();
+    const p = createVrPointer(r.deps);
+    p.update([hand('left', { trigger: true, direction: { x: 0, y: 10, z: 1 } })]);
+    expect(r.rays.length).toBeGreaterThan(3);
+    expect(r.disc.at).toBeNull();
+    p.update([hand('left', { trigger: false, direction: { x: 0, y: 10, z: 1 } })]);
+    expect(r.teleport).not.toHaveBeenCalled();
+    // Lowered again while still held, it aims as ever.
+    p.update([hand('left', { trigger: true, direction: { x: 0, y: 0.5, z: 1 } })]);
+    expect(r.disc.at).not.toBeNull();
+  });
+
+  it('up to that angle it lands, and the farthest throw is at it', () => {
+    const land = (y: number): number => {
+      const r = rig();
+      createVrPointer(r.deps).update([hand('left', { trigger: true, direction: { x: 0, y, z: 1 } })]);
+      return r.disc.at?.z ?? -1;
+    };
+    expect(land(0)).toBeGreaterThan(2);
+    expect(land(0.9)).toBeGreaterThan(land(0.3));
+    expect(land(0.9)).toBeGreaterThan(5);
+    expect(land(1.2)).toBe(-1);
+  });
+});

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>card</title>
+    <style>
+      body { margin: 0; padding: 10px 12px; font: 14px/1.4 system-ui, sans-serif; background: rgba(18, 22, 30, 0.88); color: #e8ecf2; }
+      h1 { margin: 0 0 6px; font-size: 15px; }
+      p { margin: 4px 0; }
+      button { font: inherit; margin: 4px 0; padding: 6px 14px; }
+      button.over { outline: 2px solid #7fd0ff; }
+    </style>
+  </head>
+  <body>
+    <h1>Planet pictures</h1>
+    <p>Zoom out with the wheel to see the night lights and the clouds.</p>
+    <button data-save>Save a note</button>
+    <p><output data-status>Point at the button, then press.</output></p>
+    <script>
+      // A sandboxed page with no origin. It never tells the world "pressed": it says only that the pointer is
+      // over its button and where the button is, and the world asks the client for the visitor's next press.
+      var button = document.querySelector('[data-save]');
+      var status = document.querySelector('[data-status]');
+      function over(on) {
+        button.classList.toggle('over', on);
+        var b = button.getBoundingClientRect();
+        var w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+        parent.postMessage(on ? { over: true, button: { left: b.left / w, top: b.top / h, right: b.right / w, bottom: b.bottom / h } } : { over: false }, '*');
+      }
+      button.addEventListener('pointerenter', function () { over(true); });
+      button.addEventListener('pointerleave', function () { over(false); });
+      // A press that reaches the page was made before the client took the next one: ask again.
+      button.addEventListener('click', function () { status.textContent = 'Press once more.'; over(true); });
+      addEventListener('message', function (ev) {
+        if (ev.data && ev.data.kind === 'status') status.textContent = ev.data.text;
+      });
+    </script>
+  </body>
+</html>

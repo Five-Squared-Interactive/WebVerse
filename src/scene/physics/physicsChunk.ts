@@ -18,6 +18,7 @@
  */
 import '@babylonjs/core/Physics/joinedPhysicsEngineComponent';
 import { HavokPlugin } from '@babylonjs/core/Physics/v2/Plugins/havokPlugin';
+import { FloatingOriginCurrentScene } from '@babylonjs/core/Materials/floatingOriginMatrixOverrides';
 import { PhysicsAggregate } from '@babylonjs/core/Physics/v2/physicsAggregate';
 import { PhysicsMotionType, PhysicsShapeType } from '@babylonjs/core/Physics/v2/IPhysicsEnginePlugin';
 import type { PhysicsBody } from '@babylonjs/core/Physics/v2/physicsBody';
@@ -107,9 +108,17 @@ export async function createPhysicsWorld(scene: Scene, options: CreatePhysicsWor
   // The rig steps the world itself, in fixed steps from its own frame; the scene's render does not step it too.
   scene.physicsEnabled = false;
   const bodies = new Set<PhysicsAggregate>();
+  // In a scene drawn about the eye the engine keeps each body about a region's own origin near it, since it works in
+  // single precision. Its plugin asks whichever scene drew last whether to, and a world's bodies are made and
+  // stepped at other times too: while it loads, another scene is the one being drawn. So it is told to ask this one.
+  const drawnAboutTheEye = (): Scene | undefined => (scene.floatingOriginMode ? scene : undefined);
+  const askThisScene = (): void => {
+    FloatingOriginCurrentScene.getScene = drawnAboutTheEye;
+  };
 
   return {
     body(node, spec): PhysicsBodyHandle {
+      askThisScene();
       const params: ConstructorParameters<typeof PhysicsAggregate>[2] = {
         mass: spec.motion === 'dynamic' ? Math.max(spec.mass, 0.001) : 0,
         friction: spec.friction ?? 0.6,
@@ -177,6 +186,7 @@ export async function createPhysicsWorld(scene: Scene, options: CreatePhysicsWor
       };
     },
     step(dtS): void {
+      askThisScene();
       scene.onBeforePhysicsObservable.notifyObservers(scene);
       (engine as unknown as { _step(dt: number): void })._step(dtS);
       scene.onAfterPhysicsObservable.notifyObservers(scene);

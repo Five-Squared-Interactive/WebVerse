@@ -202,6 +202,8 @@ export const DEFAULT_MESSAGES_SETTINGS: ShellMessagesSettings = {
     ended: 'session ended ({reason})',
     unreachable: 'could not reach the other visitors from this network',
     world: '{text}',
+    'file-refused': 'this world’s {call} was refused: {why}',
+    'file-not-saved': 'this world’s file was not saved: {why}',
   },
 };
 

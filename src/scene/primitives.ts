@@ -35,6 +35,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import type { VemlPrimitiveType } from '../veml/documentModel';
 import { StandardMaterial } from '../engine/shaderImports';
 import { log } from '../logging/runtimeLog';
+import { softenHighlight } from './environment/defaultLook';
 
 // ---------------------------------------------------------------------------
 // VEML color → Color3 + alpha.
@@ -121,6 +122,7 @@ export function createPrimitiveMaterial(
   const { color, alpha } = parseVemlColor(colorValue);
   const material = new StandardMaterial(name, scene);
   material.diffuseColor = color;
+  softenHighlight(material, scene);
   if (alpha < 1) material.alpha = alpha;
   return material;
 }

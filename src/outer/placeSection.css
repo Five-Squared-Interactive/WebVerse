@@ -1,0 +1,92 @@
+/* Copyright (c) 2019-2026 Five Squared Interactive */
+/* SPDX-License-Identifier: MIT */
+
+/* The card's "Make it a place" section (placeSection.ts), loaded with it. It uses the page's own colours. */
+#outer-make {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+#outer-make > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font:
+    600 15px/1.2 Inter,
+    system-ui,
+    sans-serif;
+}
+#outer-make[open] > summary {
+  margin-bottom: 6px;
+}
+#outer-make > div,
+#outer-make > label {
+  margin-bottom: 10px;
+}
+#outer-make .outer-place-label {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+#outer-make .outer-place-line {
+  margin: 6px 0 0;
+  color: var(--fg-soft);
+  font-size: 14px;
+}
+#outer-make .outer-place-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#outer #outer-make .outer-quiet {
+  height: 40px;
+}
+#outer #outer-make .outer-quiet[aria-pressed='true'] {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+#outer-make .outer-place-tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+#outer-make-ground {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+#outer-make-doors {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+#outer-make-doors li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+#outer-make-door-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#outer-make-door-form input {
+  box-sizing: border-box;
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--field);
+  font-size: 16px;
+}
+#outer-make-note {
+  margin: 0;
+  color: var(--fg-soft);
+  font-size: 14px;
+}

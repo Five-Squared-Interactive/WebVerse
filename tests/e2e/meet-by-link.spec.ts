@@ -210,7 +210,13 @@ test.describe('#404 — meet by link through a rendezvous, no room server', () =
   // seconds, the other joins it (a join's peer connection took 2.4 to 3.5 s on
   // CI's busy runner, as a first join does), and neither sees the other's
   // figure leave, however long the join.
-  test('the holder closes its tab: the room is handed on, quickly, and nobody vanishes', async ({ browser }) => {
+  //
+  // It runs alone (@alone: CI runs it after the rest, on one worker). The 2.5 s is read off the wall clock across
+  // three full pages, and a member whose timers are held back notices the hand-off late, as the protocol allows. Beside
+  // another worker's pages the holder's frames slow from about 23 ms to over 100 ms, and B can take 2.4 s to notice a
+  // hand-off sent at 0.14 s; alone, B holds at about 1 s. The protocol's own timing is held on a stepped clock in the
+  // unit tests.
+  test('the holder closes its tab: the room is handed on, quickly, and nobody vanishes', { tag: '@alone' }, async ({ browser }) => {
     const ctxA = await browser.newContext();
     const ctxB = await browser.newContext();
     const ctxC = await browser.newContext();

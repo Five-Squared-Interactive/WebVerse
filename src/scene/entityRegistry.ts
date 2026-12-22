@@ -77,6 +77,8 @@ export interface RegisterEntitySpec {
    * above it in the node hierarchy that states it decides, and solid when none does.
    */
   solid?: boolean;
+  /** True for an entity an included document brought (§6.2), which the root world's scripts may find but not use as their own. */
+  included?: boolean;
 }
 
 /**
@@ -101,6 +103,8 @@ export interface RegisteredEntity {
   readonly rootNode?: TransformNode;
   /** The VEML 3.1 `link` when this entity is a portal (else undefined). */
   readonly link?: VemlLink;
+  /** True for an entity an included document brought. */
+  readonly included?: boolean;
   /** Meshes currently owned (empty after dispose). */
   ownedMeshes(): readonly AbstractMesh[];
   /** Deterministic + idempotent. Also removes the entry from the registry. */
@@ -279,6 +283,7 @@ export function createEntityRegistry(): EntityRegistry {
       errorMessage,
       rootNode: spec.rootNode,
       link: spec.link,
+      ...(spec.included ? { included: true } : {}),
       ...(spec.solid !== undefined ? { _solid: spec.solid } : {}),
       _meshes: spec.meshes ? [...spec.meshes] : [],
       _materials: spec.materials ? [...spec.materials] : [],

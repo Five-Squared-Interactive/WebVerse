@@ -119,6 +119,11 @@ export interface WorldsyncSessionDeps {
    */
   avatarFits?: (url: string) => Promise<boolean>;
   /**
+   * Whether a member's brought avatar may be asked for at all, before its size is checked. Refused: the member is
+   * drawn in the next avatar, and nothing is asked of that address. Absent: every address may be.
+   */
+  avatarAllowed?: (url: string) => boolean;
+  /**
    * A private room's credential, fetched afresh for every hello because it
    * lapses. Null: none to be had (signed out, or taken off the list), so the
    * session stays out rather than ask a room that would refuse. Absent: the
@@ -513,7 +518,7 @@ export function createWorldsyncSession(deps: WorldsyncSessionDeps): WorldsyncSes
     const who = label(member);
     const worldAvatar = hints?.avatarUrl();
     const asked = hints?.get('people.own-avatars') === 'hide' ? undefined : broughtAvatar(member);
-    const brought = asked !== undefined && wearable(asked) ? asked : undefined;
+    const brought = asked !== undefined && (deps.avatarAllowed?.(asked) ?? true) && wearable(asked) ? asked : undefined;
     // The models to try, in order, without repeats.
     const chain = [...new Set([brought, worldAvatar, deps.avatarUrl].filter((u): u is string => u !== undefined))];
     const height = hints?.get('people.label-height');

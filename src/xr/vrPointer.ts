@@ -64,6 +64,8 @@ export interface VrPointerHandFrame {
   grip?: { origin: VrVec3; direction: VrVec3; rotation?: { x: number; y: number; z: number; w: number } };
   /** What the headset says the controller is, most particular first: its model is chosen by these. */
   profiles?: readonly string[];
+  /** The controller's buttons and stick as they are this frame: its model's parts move with them. */
+  input?: { buttons: ReadonlyArray<{ pressed?: boolean; touched?: boolean; value?: number } | undefined>; axes: ReadonlyArray<number | undefined> };
   /** The hand's ray is on the bar's panel: it presses the panel, and nothing of the world behind it. */
   onPanel?: boolean;
 }
@@ -175,6 +177,8 @@ const ARC_SPEED = 7.5;
 const ARC_FALL = 9.8;
 const ARC_STEP_S = 0.05;
 const ARC_STEPS = 40;
+/** How far up a hand may point and still be aiming: the sine of the angle that throws farthest, a little over. */
+const ARC_STEEPEST = 0.72;
 
 /**
  * The arc a teleport is aimed along: the path of something thrown from the hand the way it points. Points along
@@ -285,12 +289,16 @@ export function createVrPointer(deps: VrPointerDeps): VrPointer {
     const walkable = deps.getWalkableMeshes();
     let landed: VrVec3 | null = null;
     let drawn = 0;
+    // Pointed up past the angle that throws farthest, a hand is not aiming: a steeper throw only lands nearer,
+    // and the sky is where a visitor points to say "nowhere". The arc is drawn; it lands on nothing.
+    const up = frame.direction.y / (Math.hypot(frame.direction.x, frame.direction.y, frame.direction.z) || 1);
+    const aimed = up <= ARC_STEEPEST;
     for (let i = 1; i < arc.length && landed === null; i++) {
       const a = arc[i - 1]!;
       const b = arc[i]!;
       const d = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
       let length = Math.hypot(d.x, d.y, d.z);
-      const ground = deps.pickGround(deps.makeRay(a, d, length), walkable);
+      const ground = aimed ? deps.pickGround(deps.makeRay(a, d, length), walkable) : null;
       if (ground) {
         landed = { x: ground.point.x, y: ground.point.y, z: ground.point.z };
         length = Math.hypot(landed.x - a.x, landed.y - a.y, landed.z - a.z);

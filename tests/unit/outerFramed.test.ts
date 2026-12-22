@@ -39,7 +39,8 @@ describe('WebVerse inside another page', () => {
     const main = readFileSync(join(__dirname, '../../src/outer/outerMain.ts'), 'utf8');
     const narrow = main.indexOf('narrowFormAction(document');
     const check = main.indexOf('framedByAnother(window)');
-    const mount = main.indexOf('mountOuterPage(window, document)');
+    // Mounted with or without the options the address gave it (a world pass taken off the address).
+    const mount = main.indexOf('mountOuterPage(window, document');
     expect(narrow).toBeGreaterThan(-1);
     expect(check).toBeGreaterThan(narrow);
     expect(mount).toBeGreaterThan(check);

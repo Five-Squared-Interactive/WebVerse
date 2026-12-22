@@ -26,6 +26,13 @@ export const HTML_MESSAGE_BYTES_PER_SECOND = 4 * 1024 * 1024;
 export const HTML_MESSAGE_READ_MS_PER_SECOND = 200;
 /** The most one read counts for against the time budget. */
 export const HTML_MESSAGE_READ_MS_COUNTED = 25;
+/**
+ * The most one message may hold, either way, in characters: a string's
+ * length, or the length of any other value's JSON form. A message over it is
+ * not passed on. It still counts against the sender's budgets above, so a
+ * flood of large messages is cut off as any other flood is.
+ */
+export const HTML_MESSAGE_MAX_CHARS = 65_536;
 
 export interface MessageLimiter {
   /** Count one message at `now` (ms). False once the page is over a limit. */
@@ -58,6 +65,36 @@ export function messageLimiter(
       bytes += n;
       reading += Math.min(readMs, HTML_MESSAGE_READ_MS_COUNTED);
       return !(over ||= bytes > bytesPerSecond || reading > readMsPerSecond);
+    },
+  };
+}
+
+/**
+ * The same bound the other way, on what a world sends one page: as many
+ * messages and bytes a second. A world over it has its messages refused for
+ * the rest of that second rather than for good: the world is the sender, so
+ * it can slow down, and a page it is its own interface to stays usable.
+ */
+export interface OutgoingLimiter {
+  /** Count one message of `bytes` at `now` (ms); false, and not counted, when it would pass a limit this second. */
+  admit(now: number, bytes: number): boolean;
+}
+
+export function outgoingLimiter(perSecond = HTML_MESSAGES_PER_SECOND, bytesPerSecond = HTML_MESSAGE_BYTES_PER_SECOND): OutgoingLimiter {
+  let start = -Infinity;
+  let count = 0;
+  let bytes = 0;
+  return {
+    admit(now, n) {
+      if (now - start >= 1000) {
+        start = now;
+        count = 0;
+        bytes = 0;
+      }
+      if (count + 1 > perSecond || bytes + n > bytesPerSecond) return false;
+      count += 1;
+      bytes += n;
+      return true;
     },
   };
 }

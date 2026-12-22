@@ -102,7 +102,7 @@ describe('every world follows the tier', () => {
     const low = qualityProfile('low');
     expect(low.shadowMapSize).toBe(0);
     expect(low.shadowCasters).toBe(0);
-    expect(low.effects).toEqual({ bloom: false, sunbeams: false, eyeAdaptation: false });
+    expect(low.effects).toEqual({ bloom: false, sunbeams: false, eyeAdaptation: false, ambientOcclusion: false });
     // A world's fog volumes are its own content: a phone draws the nearest few.
     expect(low.fogVolumes).toBeLessThanOrEqual(8);
     expect(low.temporal.antialias).toBe(false);

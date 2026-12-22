@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>card</title>
+    <style>
+      body { margin: 0; padding: 10px 12px; font: 14px/1.4 system-ui, sans-serif; background: rgba(18, 22, 30, 0.88); color: #e8ecf2; }
+      h1 { margin: 0 0 6px; font-size: 15px; }
+      p { margin: 4px 0; }
+      button, input { font: inherit; margin: 4px 4px 0 0; padding: 4px 8px; }
+      output { font-variant-numeric: tabular-nums; }
+    </style>
+  </head>
+  <body>
+    <h1 data-name>card</h1>
+    <p>World clock: <output data-seconds>waiting</output></p>
+    <p>Addressed to: <output data-you>nobody yet</output></p>
+    <p>World answered: <output data-answer>nothing yet</output></p>
+    <button data-press>Tell the world</button>
+    <button data-move>Move me</button>
+    <p><input data-text placeholder="type here" /></p>
+    <script>
+      // A sandboxed page with no origin: it speaks to the world by posting to
+      // its parent, and hears the world as message events.
+      var name = new URLSearchParams(location.search).get('name') || 'card';
+      var q = function (sel) { return document.querySelector(sel); };
+      q('[data-name]').textContent = name + ' card';
+      addEventListener('message', function (ev) {
+        var m = ev.data;
+        if (!m || typeof m !== 'object') return;
+        if (m.kind === 'tick') {
+          q('[data-seconds]').textContent = m.seconds + ' s';
+          q('[data-you]').textContent = m.you;
+        }
+        if (m.kind === 'answer') q('[data-answer]').textContent = 'press ' + m.presses + ', heard ' + JSON.stringify(m.said);
+      });
+      q('[data-press]').addEventListener('click', function () {
+        parent.postMessage({ from: name, text: q('[data-text]').value }, '*');
+      });
+      q('[data-move]').addEventListener('click', function () {
+        parent.postMessage({ from: name, move: true }, '*');
+      });
+    </script>
+  </body>
+</html>

@@ -40,16 +40,18 @@
  * its own lights is authoritative; those lights ride `environment.dispose()`.
  */
 import { Scene } from '@babylonjs/core/scene';
+import type { Light } from '@babylonjs/core/Lights/light';
 import {
   isCrossOrigin,
   integrityFailure,
   loadWithTimeout,
   SCRIPT_LOAD_TIMEOUT_MS,
+  SCRIPT_ENGINE_START_MS,
 } from './scriptLoadPolicy';
 import { Vector3, Matrix } from '@babylonjs/core/Maths/math.vector';
 import { Ray } from '@babylonjs/core/Culling/ray.core';
 import { castNearest } from './rayCast';
-import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import { TargetCamera } from '@babylonjs/core/Cameras/targetCamera';
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
 import { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import {
@@ -60,8 +62,10 @@ import {
 } from './environment/applyEnvironment';
 import type { LocomotionInputSource } from '../input/desktopInput';
 import type { LinkedPictures } from '../engine/gltfChunk';
+import type { HostSavePort } from '../files/hostSave';
 import {
   createFirstPersonController,
+  EYE_HEIGHT_M,
   resolveWalkSpeedMps,
   type FirstPersonController,
 } from '../controller/firstPersonController';
@@ -80,7 +84,7 @@ import {
   type ComposeDeps,
   type IncludeSite,
 } from '../veml/includeComposer';
-import { expandInstance, parsePrototypeDocument, type PrototypeDeclaration } from '@fivesqd/veml-parse';
+import { badScheme, expandInstance, parsePrototypeDocument, type PrototypeDeclaration } from '@fivesqd/veml-parse';
 import { mapPrototypeInstance, parseWorldText } from '../veml/parse40';
 import { manifestUsesOf, parseManifest, rewriteManifestReferences } from '../veml/manifest';
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode';
@@ -90,14 +94,16 @@ import type {
   VemlDocument,
   VemlEntity,
   VemlInputEvent,
+  VemlMark,
   VemlNavigation,
   VemlWater,
 } from '../veml/documentModel';
 import type { PartialShellSettings } from '../settings/shellSettings';
 import { createActionBus, type ActionBus, type ActionSource } from '../actions/actionBus';
-import { isBuiltInAction, resolveInputBindings, type CoreInput } from '../actions/inputBindings';
-import type { HtmlHost, HtmlSurface } from './htmlEntity';
-import { messageBytes, messageLimiter, type MessageLimiter } from './htmlMessageLimit';
+import { isBuiltInAction, resolveInputBindings, type BindableInput } from '../actions/inputBindings';
+import { createHtmlSurface, postToHtmlPage, type HtmlHost, type HtmlSurface } from './htmlEntity';
+import { applyVemlTransform } from './vemlTransform';
+import { messageBytes, messageLimiter, outgoingLimiter, HTML_MESSAGE_MAX_CHARS, type MessageLimiter } from './htmlMessageLimit';
 import { madeFromFile, sourceStorage, worldFolder } from './sourceStorage';
 import { pickEntity, PORTAL_MAX_REACH_M } from '../interaction/portalPicker';
 import { log } from '../logging/runtimeLog';
@@ -158,6 +164,9 @@ function gatedStorage(
 import { gatedPosition, type ConsentGate } from './positionGate';
 import { farEnoughToRelease, frustumPlanesOf, RELEASE_AFTER_S, shouldLoad, type WorldBox } from './deferral';
 import { createScriptEntityApi } from './scriptEntityApi';
+import { WORLD_SCENE_OPTIONS } from '../engine/engineChoice';
+import type { WorldFrame } from './worldFrame';
+import type { WorldSky } from './worldSky';
 import { createShadowRig, DEFAULT_SHADOW_MAP_SIZE, emptyShadowReport, type ShadowReport, type ShadowRig } from './shadows';
 import { createWater, emptyWaterReport, type WaterChunkLoader, type WaterHandle, type WaterReport } from './water/water';
 import { startFogVolumes, type FogVolumeChunkLoader, type FogVolumePlacement, type FogVolumesHandle } from './fog/fogVolumes';
@@ -172,8 +181,8 @@ import type { TextureBudgetHandle } from '../engine/textureBudget';
 import type { ScriptSoundHost } from './scriptEntityApi';
 import type { AudioChunkModule } from './audioChunk';
 import { viewerAssetUrl } from '../net/viewerAssets';
-import { createWorldRules, setWorldAccess } from '../net/worldRequests';
-import { visitorName } from '../net/visitorIdentity';
+import { createWorldRules, setWorldAccess, worldAccessOf } from '../net/worldRequests';
+import { visitorAvatar, visitorName } from '../net/visitorIdentity';
 import { routeSessionMessage, worldMessageReachesPanel, type MessageChannel } from '../messages/messageStream';
 import { chooseSession, IMPLEMENTED_SYNC_TYPES, selectSynchronization } from '../veml/syncSelection';
 import type { NetEntityBridge, NetEntityType, NetVec3, NetQuat } from '../net/mirrorBridge';
@@ -197,10 +206,20 @@ import {
   type SerializableValue,
 } from '../sandbox/sandboxTypes';
 import { createClientHints, type ClientHints } from '../hints/clientHints';
+import { applyViewCamera, depthRatioLimit, fieldOfViewDegrees, reversedDepthFor, shadowReachOf, viewCameraOf } from './view/viewCamera';
+import type { WorldCameras } from './cameras/worldCameras';
+import type { WorldMarks } from './marks/marks';
+import { StandardMaterial } from '../engine/shaderImports';
 import { lookHint, VIEW_LOOK_HINTS } from '../veml/clientHintsVocabulary';
 import { hostStore } from '../host/straightFourHost';
 import { handedFetch, type HandedDocument } from '../host/startDocument';
+import { addressSpaceOfUrl } from '../net/addressSpace';
 import { fogHintFromProfile } from '../veml/fogProfile';
+import { applyToneCurve, resolveTone, type ResolvedTone } from './environment/toneCurve';
+import { DEFAULT_HEMISPHERIC_NAME, DEFAULT_KEY_NAME } from './environment/defaultLighting';
+import { declaresLook, hasDefaultLook, setDefaultLook } from './environment/defaultLook';
+import type { AmbientOcclusionModule, AmbientOcclusionSwitch } from './view/ambientOcclusion';
+import { startDefaultLook } from './environment/defaultLookAfterEntry';
 
 /**
  * Camera near plane (m). Babylon's default is 1 m — far too deep for a
@@ -307,7 +326,7 @@ export type WorldLifecycleListener = (event: WorldLifecycleEvent) => void;
 /** What the render loop needs from whichever scene is active. */
 export interface ActiveView {
   scene: Scene;
-  camera: FreeCamera;
+  camera: TargetCamera;
   controller: FirstPersonController;
 }
 
@@ -596,6 +615,10 @@ export interface WorldSessionOptions {
   shadowCasters?: () => number;
   /** How far the sun's shadow reaches, in how many cascades, and the radius under which a mesh casts nothing (the tier's). Absent: the rig's own. */
   shadowDetail?: () => { distance: number; cascades: number; minCasterRadius: number };
+  /** Whether the visitor's tier draws ambient occlusion (settings/quality.ts), read once a world is entered and on `qualityChanged`. Absent: never. */
+  ambientOcclusion?: () => boolean;
+  /** Test seam: the ambient occlusion chunk (default: dynamic `import('./view/ambientOcclusionChunk')`). */
+  ambientOcclusionLoader?: () => Promise<AmbientOcclusionModule>;
   /** Told of the visitor's sign-in to edit a world, once for each one, so the shell may name them by it. */
   onSignedIn?: (upstream: string) => void;
   /** Told the styles the world's palette names and how to choose one, each time it is read, so the menu can offer them. */
@@ -650,6 +673,8 @@ export interface WorldSessionOptions {
    * failed"), the value is shell-chosen. Distinct from the sandbox
    * execution deadline. */
   scriptLoadTimeoutMs?: number;
+  /** How long to wait for the script engine to start before entering with scripts off (ms). Default SCRIPT_ENGINE_START_MS. */
+  scriptEngineStartMs?: number;
   gltfChunkLoader?: BuildWorldOptions['gltfChunkLoader'];
   /** The clock, in milliseconds, that decides how long content has been left behind. Default `performance.now`. */
   now?: () => number;
@@ -663,6 +688,8 @@ export interface WorldSessionOptions {
   waterChunkLoader?: WaterChunkLoader;
   /** The fog volume chunk's loader seam (unit tests inject a fake). */
   fogVolumeChunkLoader?: FogVolumeChunkLoader;
+  /** The marks profile's loader seam (unit tests inject a fake). */
+  marksLoader?: () => Promise<Pick<typeof import('./marks/marks'), 'createWorldMarksFor'>>;
   /** The height fog chunk's loader seam (unit tests inject a fake). */
   fogHeightChunkLoader?: FogHeightChunkLoader;
   /** How many fog volumes are drawn at most, read each frame (the quality tier's). Absent: 8. */
@@ -671,11 +698,16 @@ export interface WorldSessionOptions {
   physicsChunkLoader?: PhysicsChunkLoader;
   /** Code-split planet system loader seam (the `planet` profile; unit tests inject a fake). */
   planetLoader?: () => Promise<Pick<typeof import('./planet/planetSystem'), 'createPlanetSystem'>>;
+  /**
+   * Whether a world's scene is drawn about the eye (engineChoice.ts `WORLD_SCENE_OPTIONS`). Every world's is: false
+   * is for comparing against a scene drawn about the world's origin.
+   */
+  floatingOrigin?: boolean;
   /** Code-split planet view loader seam (the `planet` profile; unit tests inject a fake). */
   planetViewLoader?: () => Promise<typeof import('./planet/planetView')>;
   /** Test seam: the placements view module, and the seams it takes (a pass flow, a socket, storage). */
   placementsViewLoader?: () => Promise<typeof import('./placements/placementsView')>;
-  placementsSeams?: Partial<Pick<import('./placements/placementsView').PlacementsViewOptions, 'passFlow' | 'openSocket' | 'keep' | 'pending' | 'shellSignIn' | 'shellBase' | 'redirectUri' | 'openWindow' | 'visitorKeys' | 'say'>>;
+  placementsSeams?: Partial<Pick<import('./placements/placementsView').PlacementsViewOptions, 'passFlow' | 'ownerPort' | 'openSocket' | 'keep' | 'pending' | 'shellSignIn' | 'shellBase' | 'redirectUri' | 'openWindow' | 'visitorKeys' | 'say' | 'pictureOf'>>;
   /** Where the visitor is on a planet, as its world URL's arrival fragment, about once a second while they move: the host keeps it in the address. */
   onPlanetPlace?: (fragment: string) => void;
   /**
@@ -725,6 +757,10 @@ export interface WorldSessionOptions {
    * report a degraded gap.
    */
   htmlHost?: HtmlHost;
+  /** Test seam: the chunk that places pages on the screen (default: dynamic `import('./htmlScreen')`). */
+  htmlScreenLoader?: () => Promise<Pick<typeof import('./htmlScreen'), 'createHtmlScreens'>>;
+  /** Test seam: the chunk for pages a script makes (default: dynamic `import('./htmlPages')`). */
+  htmlPagesLoader?: () => Promise<Pick<typeof import('./htmlPages'), 'createHtmlPages'>>;
   /**
    * The live immersive-vr presenting state (the xr session). The
    * per-frame `updateFollowers` reads it for the VR-vs-camera-attach precedence:
@@ -733,6 +769,11 @@ export interface WorldSessionOptions {
    * Both boots supply it.
    */
   isPresenting?: () => boolean;
+  /**
+   * Under a host, the port it gave at start: a frame with no rights cannot save a file itself, so a world's file is
+   * handed to the host on it, and the host asks the visitor (files/hostSave.ts). Absent: the page saves for itself.
+   */
+  fileHost?: HostSavePort;
   /**
    * The head's pose while presenting in VR (null otherwise): what the
    * others in the room are shown of this visitor instead of the desktop feet.
@@ -774,8 +815,9 @@ export interface WorldSession {
    * hook: script timers run on the frame clock, never on wall-clock timers). Flushes the active world's deferred callbacks + fires
    * its `setInterval`/`setTimeout` timers. No-op when no world / no scripts.
    * Deadline-guarded internally so a runaway callback cannot stall a frame.
+   * `drawsFrame` false: this frame is not drawn, so no `Time.OnFrame` callback runs.
    */
-  tickScripts(deltaMs: number): void;
+  tickScripts(deltaMs: number, drawsFrame?: boolean): void;
   /**
    * The per-frame CAMERA & RIG FOLLOWER loop (the third-person
    * camera chain). Called from the render loop AFTER `tickScripts` and the
@@ -919,12 +961,19 @@ export interface WorldSession {
    */
   qualityChanged(): void;
   /**
-   * A VEML 4.0 §8.2 core input happened (`interact`, `use`, `move`,
-   * `look`). Looked up in the active world's input bindings: a built-in
+   * A VEML 4.0 §8.2 input happened (`interact`, `use`, `move`, `look`, or an
+   * optional `zoom` or `drag`). Looked up in the active world's input bindings: a built-in
    * (`veml.*`) is the client's own and is only logged; the document's own action
    * is fired on the bus from the `input-binding` source. No-op without a world.
    */
-  coreInput(input: CoreInput, data: unknown, meta?: { pointerFree?: boolean }): void;
+  coreInput(input: BindableInput, data: unknown, meta?: { pointerFree?: boolean }): void;
+  /**
+   * The visitor pressed on the active world (a pointer's button, a tap, a controller's trigger or grip). A world's
+   * file dialog must follow one (script-interface §9.1); `free`, the click that takes the pointer, is not one.
+   */
+  notePress(free: boolean): void;
+  /** Whether the active world binds `input`: the optional inputs are not even queued for a world that does not. */
+  isInputBound(input: BindableInput): boolean;
   /**
    * Which locomotion inputs the CLIENT still drives: false for an input the
    * active document bound to its own action (§8.2 — the document took `move`,
@@ -982,6 +1031,8 @@ export interface WorldSession {
   dispose(): void;
 }
 
+export { DEFAULT_SUN_SHADOW_TAG } from './environment/defaultLook';
+
 interface ActiveWorld extends ActiveView {
   registry: ReturnType<typeof createEntityRegistry>;
   /** The world's water: surfaces, the volume test the controller asks, the underwater tint. */
@@ -1016,13 +1067,15 @@ interface ActiveWorld extends ActiveView {
    * (spliced) on drain.
    */
   pendingOnLoad: string[];
+  /** Whether the world has had its first tick, the last part of its load (its `on-load` handlers run in it). */
+  ticked?: boolean;
   /**
    * The VEML 4.0 action bus (§8.1) — every world has one, scripted or not,
    * because input bindings and html messages fire on it with no script.
    */
   actions: ActionBus;
   /** The effective input → action map (§8.2 defaults overlaid by the document). */
-  bindings: Map<CoreInput, string>;
+  bindings: Map<BindableInput, string>;
   /**
    * 4.0 `on-load` ACTIONS queued after the scripts ran, fired ONCE on the first
    * `tickScripts` with `{entity: id}` — the §8.3 ordering rule. Spliced on drain.
@@ -1049,6 +1102,14 @@ interface ActiveWorld extends ActiveView {
   planetWheelOff?: () => void;
   /** Gives back the look of the view the world asked for (client-hints profile, `hints:view`), and stops listening for one. */
   viewLookOff?: () => void;
+  /** Ambient occlusion over the view, on where the visitor's tier draws it; set once the world is entered. */
+  ambientOcclusion?: AmbientOcclusionSwitch;
+  /** Stops following the world's near, far, field of view and shadow reach, and gives back the engine's depth buffer. */
+  viewCameraOff?: () => void;
+  /** The world's own cameras (script-interface §6.2). */
+  worldCameras?: WorldCameras;
+  /** Removes the world's lines, points and labels (the marks profile), arrived or still on their way. */
+  marksOff?: () => void;
   /** The world's placements (client-hints profile, `hints:placements`), when the document names a store. */
   placements?: import('./placements/placementsView').PlacementsView;
   /** The world's shadow rig: its generators and casters, reported in `state().shadows`. */
@@ -1090,7 +1151,7 @@ const NO_WORLD_TOKEN = Symbol('no-world');
  * only the ray SOURCE.
  */
 function buildScriptAimRay(
-  camera: FreeCamera,
+  camera: TargetCamera,
   engine: AbstractEngine,
   x: number,
   y: number,
@@ -1277,17 +1338,65 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     options.viewerBase,
     typeof document !== 'undefined' ? document.baseURI : undefined,
   );
+  // The avatar the visitor wears: the world page's, else the one kept for them in the visitor area.
+  const ownAvatar = options.visitorAvatar ?? visitorAvatar(hostStore('visitor'));
   // That avatar, and the one the host says the visitor wears, are named by
   // the client and its page, not by a world: no world is refused them.
   const accessFor = (worldUrl: string) =>
-    rules.accessFor(worldUrl, options.fetchImpl, [shellAvatar, options.visitorAvatar].filter((u) => u !== undefined));
+    rules.accessFor(worldUrl, options.fetchImpl, [shellAvatar, ownAvatar].filter((u) => u !== undefined));
   // The access of the world being built, and then of the world entered. Until
   // there is one, that of a world from nowhere: no cookies, and not this page's origin.
   let access = accessFor('about:blank');
-  const worldFetch: typeof fetch = (input, init) => access.fetch(input, init);
+  /** Where the document of the world being built, and then entered, came from: what its includes are judged against. */
+  let worldAt = 'about:blank';
+  /**
+   * Whether `address` is in another address space (this machine, the local network, or public) than the world.
+   * A child never gains capabilities from its parent (§5.12): a world on this machine or the visitor's network runs
+   * in a frame that may reach that space, so no document from anywhere else is composed into it, and a public world
+   * composes none from the visitor's machine or network. Asked of every document that shapes the world after its
+   * root (an include, an href prototype, a manifest), of the address as given and again of where it came from.
+   */
+  const outsideWorld = (address: string): boolean => {
+    const space = addressSpaceOfUrl(address);
+    return space === undefined || space !== addressSpaceOfUrl(worldAt);
+  };
+  /**
+   * Whether another visitor's avatar may be asked for inside this world's frame. It is that visitor's choice, not
+   * the world's. In a world on this machine or the visitor's network, whose frame may reach that space, only the
+   * world's own origin is taken: any other address, in that space or named publicly (a public name can resolve to
+   * this machine), would let a peer aim the frame's grant. A public world's frame has no grant, and takes any
+   * avatar not in another address space (`outsideWorld`).
+   */
+  const peerAvatarAllowed = (url: string): boolean => {
+    if (addressSpaceOfUrl(worldAt) === null) return !outsideWorld(url);
+    let own = false;
+    try {
+      own = new URL(url).origin === new URL(worldAt).origin;
+    } catch {
+      own = false;
+    }
+    if (own) peerAvatarsHeld.add(url);
+    return own;
+  };
+  const outsideMessage = (what: string, address: string): string =>
+    `${what} ${address} refused: it is in another address space than the world (this machine, the local network, or public)`;
+  /**
+   * Other visitors' avatars taken in a world on this machine or the visitor's network (`peerAvatarAllowed`). They
+   * are fetched with redirects refused, the size check and the model alike, so a redirect on the world's own server
+   * cannot pass a peer's request on to another address under the frame's grant.
+   */
+  const peerAvatarsHeld = new Set<string>();
+  const worldFetch: typeof fetch = (input, init) => {
+    const address = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    return access.fetch(input, peerAvatarsHeld.has(address) ? { ...init, redirect: 'error' } : init);
+  };
 
   let activeWorld: ActiveWorld | undefined;
   let generation = 0;
+  // The visitor's latest press, and the world it was made on: a press on one world opens no dialog for the next.
+  let lastPress: { id: number; at: number; world: unknown } | null = null;
+  /** The world the latest click that only let the visitor look around landed on: what a refusal for want of a press names. */
+  let lastFreeOn: unknown = null;
   let opQueue: Promise<unknown> = Promise.resolve();
   let disposed = false;
   // The embedder settings layer: seeded by `options.settings`,
@@ -1310,6 +1419,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     },
     // The dock is the placements view's bar: a world with no store has none.
     dock: () => activeWorld?.placements,
+    worldos: () => activeWorld?.placements?.worldos,
   };
 
   // Session-scoped autoplay gesture gate: gesture state PERSISTS across worlds
@@ -1495,6 +1605,36 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     return handled;
   };
 
+  /** One tick of the world's scripts and its first-tick hooks (tickScripts). */
+  const tickWorld = (world: ActiveWorld, deltaMs: number, drawsFrame: boolean): void => {
+    // The 4.0 `on-load` ACTIONS fire ONCE, on the first tick after the
+    // world is live: every declared script has by now loaded, failed or timed
+    // out (§8.3), so a handler a script registered is in place. Scriptless
+    // worlds fire them too — a binding-free, script-free world may still
+    // name an action nobody handles, which is a legal no-op.
+    if (world.pendingOnLoadActions.length > 0) {
+      const pending = world.pendingOnLoadActions.splice(0, world.pendingOnLoadActions.length);
+      for (const p of pending) fireAction(world.actions, p.action, { entity: p.entityId }, 'on-load');
+    }
+    if (!world.sandbox) return;
+    // Fire the entity `on-load-event` handlers ONCE, on the FIRST
+    // tick after the world is live + scripts ran. The scene exists and
+    // the handler function is defined, so an Entity/World API call inside it
+    // works. Drained (spliced) BEFORE the sandbox tick / timers.
+    if (world.pendingOnLoad.length > 0) {
+      const pending = world.pendingOnLoad.splice(0, world.pendingOnLoad.length);
+      for (const expr of pending) {
+        const err = world.sandbox.dispatch(expr, '(on-load-event)');
+        if (err) {
+          log.error(
+            `[webverse] script: ${err.interrupted ? 'interrupted' : 'error'} in on-load-event: ${err.message}`,
+          );
+        }
+      }
+    }
+    world.sandbox.tick(deltaMs, drawsFrame);
+  };
+
   /**
    * §6.2: the included documents arrive after the world is entered, each
    * under the entity that named it. The root never waits for them, and a load
@@ -1514,7 +1654,11 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
    * reports under that name.
    */
   const fetchIncluded = async (url: string, integrity: string | undefined, fetchImpl: typeof fetch): Promise<VemlParseResult> => {
+    // Not composed from another address space (`outsideWorld`).
+    const refusal = (address: string): VemlParseResult => failedFetch(url, 'network', outsideMessage('include', address));
+    if (outsideWorld(url)) return refusal(url);
     const read = await fetchVerified(url, integrity, fetchImpl);
+    if (read.ok && outsideWorld(read.report.url)) return refusal(read.report.url);
     // A planet world is named by the URL it was finally fetched from (the planet profile's `on`).
     if (read.ok) docUrls.set(read.document, read.report.url);
     return read;
@@ -1589,9 +1733,19 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
 
   const fetchManifest = async (url: string, fetchImpl: typeof fetch): Promise<ManifestMap> => {
     const warn = (m: string): void => log.warn(m);
+    // Its names are not resolved from another address space (`outsideWorld`).
+    if (outsideWorld(url)) {
+      warn(`[webverse] manifest: ${outsideMessage('manifest', url)}; no names resolve (§6.3)`);
+      return undefined;
+    }
     let text: string;
     try {
       const res = await fetchImpl(url);
+      const landed = responseUrlOf(url, res.url);
+      if (outsideWorld(landed)) {
+        warn(`[webverse] manifest: ${outsideMessage('manifest', landed)}; no names resolve (§6.3)`);
+        return undefined;
+      }
       if (!res.ok) {
         warn(`[webverse] manifest: ${url} answered HTTP ${res.status} ${res.statusText}; no names resolve (§6.3)`);
         return undefined;
@@ -1813,9 +1967,13 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     };
 
     const fetchDefinition = async (decl: { url: string; integrity?: string }): Promise<FetchedDefinition> => {
+      // Not expanded from another address space (`outsideWorld`).
+      if (outsideWorld(decl.url)) return { ok: false, reason: 'fetch', message: outsideMessage('prototype', decl.url) };
       let bytes: ArrayBuffer;
       try {
         const res = await fetchImpl(decl.url);
+        const landed = responseUrlOf(decl.url, res.url);
+        if (outsideWorld(landed)) return { ok: false, reason: 'fetch', message: outsideMessage('prototype', landed) };
         if (!res.ok) return { ok: false, reason: 'fetch', message: `HTTP ${res.status} ${res.statusText}` };
         bytes = await res.arrayBuffer();
       } catch (err) {
@@ -1940,13 +2098,23 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   // thread. A page over any limit is navigated away, which is what stops a
   // flood at its source.
   const htmlLimits = new WeakMap<HtmlSurface, MessageLimiter>();
+  const htmlOversized = new WeakSet<HtmlSurface>();
   const heard = (surface: HtmlSurface, ev: MessageEvent): boolean => {
     let limit = htmlLimits.get(surface);
     if (!limit) htmlLimits.set(surface, (limit = messageLimiter()));
     const began = performance.now();
     if (limit.admit(began)) {
       const bytes = messageBytes(ev.data);
-      if (limit.spend(bytes, performance.now() - began)) return true;
+      if (limit.spend(bytes, performance.now() - began)) {
+        // One message is held to the size a world's own to a page is. Over it, the message is dropped and the
+        // page stays: it has spent its budget as any message does, so only a flood of them ends it.
+        if (bytes <= HTML_MESSAGE_MAX_CHARS) return true;
+        if (!htmlOversized.has(surface)) {
+          htmlOversized.add(surface);
+          log.warn(`[webverse] html ${surface.tag}: a message too large is dropped`);
+        }
+        return false;
+      }
     }
     if (surface.iframe.src !== 'about:blank') {
       surface.iframe.src = 'about:blank';
@@ -1977,6 +2145,26 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     }
   };
   htmlWindow?.addEventListener('message', onHtmlMessage);
+
+  // Pages on the screen (§4.6). Their placing, and the watch that keeps the keyboard from a page that was not
+  // given it, arrive in a chunk the first time a world has such a page; until then the page is hidden.
+  let htmlScreens: Promise<import('./htmlScreen').HtmlScreens | undefined> | undefined;
+  const screenChanged = (surface: HtmlSurface): void => {
+    const host = options.htmlHost;
+    // A page going back to the world needs the chunk only if it is here, to end the watch.
+    if (!host || (!surface.screen && !htmlScreens)) return;
+    htmlScreens ??= (options.htmlScreenLoader ?? (() => import('./htmlScreen')))()
+      .then((m) => m.createHtmlScreens(host))
+      .catch((err) => {
+        log.warn(`[webverse] html: no pages on the screen: ${String(err)}`);
+        return undefined;
+      });
+    void htmlScreens.then((screens) => screens?.adopt(surface));
+  };
+  const htmlBuilt = (surfaces: HtmlSurface[], surface: HtmlSurface): void => {
+    surfaces.push(surface);
+    if (surface.screen) screenChanged(surface);
+  };
 
   // Dynamic audio fields (playing/pending/audioGestured) change WITHOUT a
   // lifecycle event (a gesture flips them) — refreshed on every state() read.
@@ -2111,8 +2299,13 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     world.worldFog.dispose();
     world.physics.dispose();
     world.sandbox?.dispose();
+    options.scriptInput?.forgetKeys?.();
+    world.worldCameras?.dispose();
+    world.marksOff?.();
     world.planetWheelOff?.();
     world.viewLookOff?.();
+    world.ambientOcclusion?.dispose();
+    world.viewCameraOff?.();
     world.planet?.dispose();
     world.placements?.dispose();
     world.controller.dispose();
@@ -2182,7 +2375,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     worldDeps: {
       scene: Scene;
       registry: ReturnType<typeof createEntityRegistry>;
-      camera: FreeCamera;
+      camera: TargetCamera;
       controller: FirstPersonController;
       worldUrl: string;
       /** The world-owned environment (the WORLD-level Environment.* target). */
@@ -2211,6 +2404,21 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       listedGroups?: ReadonlySet<string>;
       /** The world's shadow rig, so script-built meshes cast and receive. */
       shadows?: ShadowRig;
+      /**
+       * The world's own cameras, arriving while the script engine does (both fetches run together), the main view's
+       * field of view, and messages to html pages.
+       */
+      worldCameras?: Promise<WorldCameras | undefined>;
+      /** The world's marks (the marks profile), for a world that declares the profile. */
+      worldMarks?: Promise<WorldMarks | undefined>;
+      fieldOfView?: () => number;
+      htmlPost?: (id: string, data: SerializableValue) => boolean;
+      /** The pages a script makes (script-interface §7.1), arriving while the script engine does. */
+      htmlPages?: Promise<import('./htmlPages').HtmlPages | undefined>;
+      /** The node whose own axes are the world's, in a world with planets (worldFrame.ts). */
+      worldFrame?: WorldFrame;
+      /** Takes the world's sun and clock from the script engine, which keeps them, for the planets to read (worldSky.ts). */
+      onWorldSky?: (sky: WorldSky) => void;
     },
   ): Promise<Sandbox | undefined> => {
     const loader: SandboxLoader =
@@ -2224,6 +2432,9 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       log.error(`[webverse] script: sandbox chunk failed to load`, err);
       return undefined;
     }
+    const worldCameras = await worldDeps.worldCameras;
+    const worldMarks = await worldDeps.worldMarks;
+    const htmlPages = await worldDeps.htmlPages;
     if (disposed || gen !== generation) return undefined;
     report.chunkLoaded = true;
 
@@ -2262,6 +2473,12 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
         scriptInput: options.scriptInput,
         shadows: worldDeps.shadows,
         physics: worldDeps.physics,
+        ...(worldCameras ? { worldCameras } : {}),
+        ...(worldMarks ? { worldMarks } : {}),
+        ...(worldDeps.fieldOfView ? { fieldOfView: worldDeps.fieldOfView } : {}),
+        ...(worldDeps.htmlPost ? { htmlPost: worldDeps.htmlPost } : {}),
+        ...(htmlPages ? { htmlPages } : {}),
+        ...(worldDeps.worldFrame ? { worldFrame: worldDeps.worldFrame } : {}),
       });
     } catch (err) {
       log.warn('[webverse] script: entity API host failed to load', err);
@@ -2271,14 +2488,38 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     worldDeps.captureEntityApi?.(entityApi);
 
     const gate = worldDeps.consentGate;
-    const sandbox = await mod.createSandbox({
+    // The engine may never start: a page policy can refuse its WebAssembly, and then it aborts or never settles. The
+    // world enters with its scripts off rather than waiting for good.
+    const startMs = options.scriptEngineStartMs ?? SCRIPT_ENGINE_START_MS;
+    let startTimer: ReturnType<typeof setTimeout> | undefined;
+    const starting = mod.createSandbox({
       // Where the visitor stands is theirs to give (§9 position-reporting).
       entityApi: gate ? gatedPosition(entityApi, gate, (m) => log.warn(m)) : entityApi,
       peopleHost, // ClientHints and Chat
+      ...(worldDeps.onWorldSky ? { onWorldSky: worldDeps.onWorldSky } : {}),
+      // File and a camera's Capture: a dialog follows a press made on this world, by the root world's scripts (the
+      // only ones this client runs), outside a headset.
+      files: {
+        press: () => (lastPress && (lastPress.world as { sandbox?: Sandbox } | undefined)?.sandbox === sandbox ? lastPress : null),
+        noPress: () => {
+          const ours = (w: unknown): boolean => (w as { sandbox?: Sandbox } | null)?.sandbox === sandbox;
+          if (lastFreeOn !== null && ours(lastFreeOn)) return 'its clicks so far were only the click that lets the visitor look around';
+          if (lastPress) return 'the last press was on another world, or before this world’s scripts ran';
+          return 'no click or tap has reached this world';
+        },
+        root: true,
+        presenting: () => options.isPresenting?.() ?? false,
+        warn: (m) => log.warn(m),
+        // Said in the Messages panel too: a world in a frame has a console a visitor cannot open.
+        refused: (call, why) => options.onMessage?.('shell', 'file-refused', { call, why }),
+        unsaved: (why) => options.onMessage?.('shell', 'file-not-saved', { why }),
+        ...(options.fileHost ? { host: options.fileHost } : {}),
+      },
       actionsHost: worldDeps.actionsHost, // world.actions (§8)
       // The groups of commands a 4.0 world lists, against the groups this client has (§9).
       ...(worldDeps.listedGroups ? { capabilities: { listed: worldDeps.listedGroups, supported: new Set<string>(CAPABILITY_GROUPS) } } : {}),
       capabilityWarn: (m) => log.warn(m),
+      warn: (m) => log.warn(m),
       // What the client supports, and four coarse facts about the system, read when the script asks.
       systemHost: {
         supports: supportsName,
@@ -2313,6 +2554,24 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       // gate (§9).
       localStorage: ((own) => (gate ? gatedStorage(own, gate, (m) => log.warn(m)) : own))(sourceStorage(options.localStorage, worldDeps.worldUrl)),
     });
+    let sandbox: Sandbox;
+    try {
+      sandbox = await Promise.race([
+        starting,
+        new Promise<never>((_, reject) => {
+          startTimer = setTimeout(() => reject(new Error(`it did not start within ${startMs} ms`)), startMs);
+        }),
+      ]);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      report.errors.push({ source: '(sandbox)', message: `script engine did not start, so this world's scripts are off: ${message}` });
+      log.error('[webverse] script: the script engine did not start; entering the world with its scripts off', err);
+      // One that starts after all is let go.
+      void starting.then((late) => late.dispose(), () => undefined);
+      return undefined;
+    } finally {
+      if (startTimer !== undefined) clearTimeout(startTimer);
+    }
     if (disposed || gen !== generation) return sandbox;
 
     const fetchImpl = worldFetch;
@@ -2363,7 +2622,11 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
         continue;
       }
       if (disposed || gen !== generation) break;
-      const scriptErr = sandbox.runScript(text, ref.resolved);
+      // A script's first run is part of the world's load: a light it makes counts as the world's own at load.
+      const run = sandbox;
+      const scriptErr = worldDeps.environment.atLoad
+        ? worldDeps.environment.atLoad(() => run.runScript(text, ref.resolved))
+        : run.runScript(text, ref.resolved);
       if (scriptErr) {
         report.errors.push(scriptErr);
         log.error(
@@ -2438,6 +2701,8 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     options.textureBudget?.reset();
     // From here every request is this world's, judged by where its document is.
     access = accessFor(result.report.url);
+    worldAt = result.report.url;
+    peerAvatarsHeld.clear();
     const title = result.document.metadata.title ?? null;
     log.debug(
       `[webverse] load: parsed '${title ?? '(untitled)'}' (${result.report.declaredVersion}) — ` +
@@ -2464,19 +2729,44 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     const manifest = await prepareManifest(result.document, budget);
     if (disposed || gen !== generation) return result;
 
-    const scene = new Scene(engine);
+    // The depth buffer's way round is the world's for its whole visit, decided from its document before anything that
+    // keeps its own depth (fog volumes, clouds, water, shadow maps) is made, and never switched while it runs.
+    const reversedDepth = reversedDepthFor(result.document.environment.clientHints, engineKind);
+    if (engine.useReverseDepthBuffer !== reversedDepth) engine.useReverseDepthBuffer = reversedDepth;
+    // Drawn about the eye, wherever a camera of the world's goes: its positions stay the world's own.
+    const scene = new Scene(engine, options.floatingOrigin === false ? {} : { ...WORLD_SCENE_OPTIONS });
+    // The shell's default look (defaultLook.ts) is for a world that declares no look of its own: no light, no
+    // environment map, no sky, no planet, no `hints:view`. It is decided from the document, so the world's tone
+    // curve (`hints:view tone`, or the default look's at `auto`) is set before anything is built in the scene and
+    // no material is compiled twice. A light that arrives later stands the default look down (below).
+    setDefaultLook(scene, !declaresLook(result.document));
+    let toneAsked: string | null | undefined = result.document.environment.clientHints?.['view.tone'];
+    const toneSaid = (t: ResolvedTone): void => {
+      if (t.unavailable) log.warn(`[webverse] veml:client-hints:tone-unavailable: this client draws no '${t.unavailable}' curve; its default curve is drawn instead`);
+    };
+    const firstTone = resolveTone(toneAsked, { defaultLook: hasDefaultLook(scene) });
+    applyToneCurve(scene, firstTone.curve);
+    toneSaid(firstTone);
     // What Babylon loads for this scene (pictures, sounds, a glb's linked files) is asked for under the same rules.
     setWorldAccess(scene, access);
     scene.collisionsEnabled = true;
     // The world's shadows: lights with cast-shadows attach here, every
     // primitive and glb mesh casts and receives, at the visitor's map size.
+    // A world's own light offered for shadows stands the default look down before the rig decides, so the default
+    // sun never holds the world's one sun-shadow slot against it (standDownDefaultLook, below).
+    let lightOffered: (light: Light) => void = () => {};
     const shadows = createShadowRig(scene, {
       mapSize: options.shadowMapSize?.() ?? DEFAULT_SHADOW_MAP_SIZE,
       engineKind,
+      offered: (light) => lightOffered(light),
     });
     shadows.setCasterCap(options.shadowCasters?.() ?? Infinity);
     { const d = options.shadowDetail?.(); if (d) shadows.setDetail(d); }
-    const camera = new FreeCamera('worldCamera', new Vector3(0, 1.77, 0), scene);
+    // Under the default look a surface drawn unlit casts no shadow (its light is painted in), and the sun's bias
+    // follows the map size.
+    shadows.setDefaultLook(hasDefaultLook(scene));
+    // A camera with no inputs of its own: the controller moves it, so Babylon's keyboard and mouse inputs never load.
+    const camera = new TargetCamera('worldCamera', new Vector3(0, 1.77, 0), scene);
     // Near plane: Babylon defaults minZ to 1 m, which CLIPS INTO the world for
     // a first-person walker — the capsule can legitimately rest 0.3 m
     // (CAPSULE_RADIUS_M) from a wall, so a 1 m near plane erases anything an
@@ -2495,6 +2785,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     // sky chunk); honor the supersede guard on resolve.
     const environment = await applyEnvironment(result.document.environment.background, scene, {
       engineKind,
+      defaultLook: hasDefaultLook(scene),
       panoramaChunkLoader: options.panoramaChunkLoader,
       skyChunkLoader: options.skyChunkLoader,
       liteFog: result.document.environment.liteFog,
@@ -2506,6 +2797,26 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       scene.dispose();
       return result;
     }
+    // A light the world brings after the look was decided (an include, a fetched prototype, a level, a script)
+    // stands the default look down: its rig gives way to the plain rig every lightless world has (its sun's shadow
+    // going with it), and the curve `auto` gave, the graded environment, the occlusion and the unlit hold go. The
+    // world stays lit: a late lamp lights its corner, the plain rig the rest. The look never comes back.
+    const standDownDefaultLook = (): void => {
+      if (!hasDefaultLook(scene)) return;
+      setDefaultLook(scene, false);
+      environment.standDownLook?.();
+      applyToneCurve(scene, resolveTone(toneAsked, { defaultLook: false }).curve);
+      shadows.setDefaultLook(false);
+      if (activeWorld?.scene === scene) activeWorld.ambientOcclusion?.set(false);
+    };
+    const worldsOwn = (light: Light): boolean => light.name !== DEFAULT_HEMISPHERIC_NAME && light.name !== DEFAULT_KEY_NAME;
+    lightOffered = (light) => {
+      if (worldsOwn(light)) standDownDefaultLook();
+    };
+    // A light that asks for no shadow is told of a moment after it is added (the engine announces lights so).
+    scene.onNewLightAddedObservable.add((light) => {
+      if (worldsOwn(light)) standDownDefaultLook();
+    });
 
     const onProgress: WorldLoadProgressListener = (event) => {
       state.progressLog.push(event);
@@ -2529,6 +2840,17 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     const lodHandles: LodHandle[] = [];
     // The fog profile's volumes, each with the node of the entity that carries it (fog/fogVolumes.ts).
     const fogPlacements: FogVolumePlacement[] = [];
+    // The marks profile's elements, each with the node of the entity that carries it, until their rules arrive.
+    let worldMarks: WorldMarks | undefined;
+    let marksGone = false;
+    const marksWaiting: Array<() => void> = [];
+    const placeMarks = (marks: readonly VemlMark[], node: TransformNode | null): void => {
+      for (const mark of marks) {
+        const declare = (): void => worldMarks!.declare(mark.kind, mark.attributes, node);
+        if (worldMarks) declare();
+        else marksWaiting.push(declare);
+      }
+    };
     // §4.8: what this load declares and defers. The same list becomes the
     // world's, so what a later build (an include, a level) defers lands there.
     const declaredBoxes: DeclaredBoxes = new Map();
@@ -2620,7 +2942,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
         // The html entities (§4.6): their iframes live in the embedder's DOM
         // and follow their quads from updateHtmlSurfaces.
         htmlHost: options.htmlHost,
-        onHtmlBuilt: (surface) => htmlSurfaces.push(surface),
+        onHtmlBuilt: (surface) => htmlBuilt(htmlSurfaces, surface),
         // §4.10: each lod builds the level for where the visitor will stand,
         // in resolveSpawn's order — the authored entry point wins over the
         // `spawn=` override. A tag="spawn" arrival is not known until the
@@ -2630,6 +2952,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
         onFogVolumes: (volumes, node) => {
           for (const volume of volumes) fogPlacements.push({ volume, node });
         },
+        onMarks: placeMarks,
       });
       markStage('world-built');
     } catch (err) {
@@ -2759,6 +3082,9 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     // the visitor arrives on a planet world. A world without planets never
     // loads it.
     let planets: import('./planet/planetSystem').PlanetSystem | undefined;
+    // The sun and the clock this world's script may set (script interface §2.2): kept by the script engine, which
+    // hands them over when it starts. A world without scripts has neither.
+    let worldSky: WorldSky | undefined;
     let planetsStarting: Promise<typeof planets> | undefined;
     // A site's document is built as an include is, once the world is entered (set below).
     let buildSite: ((href: string, integrity: string | undefined, parent: TransformNode) => Promise<{ dispose(): void } | undefined>) | undefined;
@@ -2795,11 +3121,19 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
             loadGlb: async (bytes, name) => {
               const chunk = await gltf();
               pictures ??= chunk.createLinkedPictures?.(fetchPicture);
-              return chunk.loadGlbContainer(bytes, scene, name, engineKind, { baseUrl: name, ...(pictures ? { pictures } : {}) });
+              return chunk.loadGlbContainer(bytes, scene, name, engineKind, { baseUrl: name, horizon: true, ...(pictures ? { pictures } : {}) });
             },
             warn: (name, path) => log.warn(`[webverse] ${name}: ${path}`),
             ...(options.onPlanetPlace ? { onPlace: options.onPlanetPlace } : {}),
             ...(options.planetQuality ? { quality: options.planetQuality() } : {}),
+            // The planes the world gives in hints:view replace the ones the planet chooses; one left at auto stays the planet's.
+            clip: () => {
+              const nearAsked = hints.get('view.near') !== 'auto';
+              const farAsked = hints.get('view.far') !== 'auto';
+              if (!nearAsked && !farAsked) return {};
+              const v = viewCameraOf((n) => hints.get(n), { near: camera.minZ, far: camera.maxZ, fovRad: camera.fov }, reversedDepth);
+              return { ...(nearAsked ? { near: v.near } : {}), ...(farAsked ? { far: v.far } : {}) };
+            },
             // The world's client hints: the zoom read live (a script may change it), the air as the world declares it.
             zoom: () => hints.get('planet.zoom') === 'on',
             // A planet's look attributes left at `auto` are read from the world's hints:view, and its fog from fog:fog.
@@ -2809,6 +3143,9 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
               if (fog && (own === undefined || own === null || own === 'auto')) return fogHintFromProfile(name, fog) ?? own ?? null;
               return own ?? null;
             },
+            // The world's own sun and clock, where its script has set them: its planets are lit and timed by them.
+            worldSun: () => worldSky?.sun() ?? null,
+            worldClock: () => worldSky?.clock() ?? null,
             // Each block edit's outcome, told to the world's scripts.
             act: (name, data) => fireAction(actions, name, data, 'shell'),
             // The sun's shadows come from the world's hints; the visitor's shadow-map size still decides whether any are drawn.
@@ -2883,11 +3220,12 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     if (navigation?.modes[0] === 'fly') controller.setFlyMode(true);
 
     // Among planets, the system drives the controller for its floating origin and,
-    // when the world's `planet.zoom` hint is on, its zoom on the mouse wheel.
+    // when the world's `planet.zoom` hint is on and the world has neither taken the pointer nor bound `zoom`, its zoom on
+    // the mouse wheel.
     planets?.attachController(controller);
     const wheelTarget = engine.getRenderingCanvas();
     const onWheel = (e: WheelEvent) => {
-      if (!planets || hints.get('planet.zoom') !== 'on') return;
+      if (!planets || !hints.planetWheelZoom(activeWorld?.bindings.has('zoom') === true)) return;
       e.preventDefault();
       planets.wheel(e.deltaY);
     };
@@ -2907,6 +3245,122 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     // This world's client hints, before anything that reads them
     // (the script sandbox, the people session).
     hints.load(result.document.environment.clientHints, result.report.url);
+
+    // The main view as the world asks for it (hints:view near, far, fov and shadow reach), now and whenever a script
+    // changes one. Every value at `auto` leaves the camera as it was built.
+    const viewDefaults = { near: CAMERA_NEAR_PLANE_M, far: camera.maxZ, fovRad: camera.fov };
+    let viewWarned = '';
+    const applyView = (): void => {
+      const view = viewCameraOf((n) => hints.get(n), viewDefaults, reversedDepth);
+      if (view.warning && view.warning !== viewWarned) log.warn(`[webverse] ${view.warning}`);
+      viewWarned = view.warning ?? '';
+      applyViewCamera(camera, view);
+      const detail = options.shadowDetail?.();
+      if (detail) shadows.setDetail({ ...detail, distance: shadowReachOf((n) => hints.get(n), detail.distance) });
+    };
+    applyView();
+    const viewCameraUnsubscribe = hints.subscribe((name) => {
+      if (name === 'view.near' || name === 'view.far' || name === 'view.fov' || name === 'view.shadow-reach') applyView();
+    });
+    const viewCameraOff = (): void => {
+      viewCameraUnsubscribe();
+      // The engine outlives the world: the next one starts with the depth buffer the way round it always was.
+      if (engine.useReverseDepthBuffer) engine.useReverseDepthBuffer = false;
+    };
+
+    // A script's places are the world's. In a world with planets the scene's are not: its entities hang under a node
+    // the planet system turns and shifts about the visitor, and that node's own axes are the world's.
+    const worldFrame: WorldFrame = () => planets?.worldFrame() ?? null;
+    // The world's own cameras (script-interface §6.2): only a world with scripts can make one, so only such a world
+    // fetches their rules, alongside its script engine; nothing is drawn for them until a script makes one.
+    const camerasModule = result.document.metadata.scripts.length > 0 ? import('./cameras/worldCameras') : undefined;
+    let worldCameras: WorldCameras | undefined;
+    const makeWorldCameras = (m: typeof import('./cameras/worldCameras')): WorldCameras =>
+      m.createWorldCamerasFor({
+        registry,
+        scene,
+        camera,
+        StandardMaterial,
+        // Only the root world's scripts run in this client (an included document's never do, §6.2).
+        root: true,
+        presenting: () => options.isPresenting?.() ?? false,
+        lowQuality: () => options.assetQuality?.() === 'low',
+        // The depth buffer the world started with: reversed (and floating point) only where its document set a plane.
+        depthRatioLimit: () => depthRatioLimit(reversedDepth),
+        warn: (message) => log.warn(message),
+        worldFrame,
+      });
+    // The marks profile (lines, points and labels): only a world that declares it fetches its rules, and its drawing
+    // code follows with the first mark. A script's marks wait for the rules beside the script engine.
+    placeMarks(result.document.environment.marks ?? [], null);
+    const marksReady = result.document.metadata.profiles?.includes('marks')
+      ? (options.marksLoader ?? (() => import('./marks/marks')))()
+          .then((m) => {
+            if (marksGone) return undefined;
+            worldMarks = m.createWorldMarksFor({
+              registry,
+              scene,
+              camera,
+              ...(engineKind ? { engineKind } : {}),
+              worldUrl: result.report.url,
+              fetchImpl: worldFetch,
+              integrityFailure,
+              warn: (message) => log.warn(message),
+              worldFrame,
+            });
+            for (const declare of marksWaiting.splice(0)) declare();
+            return worldMarks;
+          })
+          .catch((err: unknown) => {
+            log.warn('[webverse] marks: the rules for lines, points and labels failed to load; none are drawn', err);
+            return undefined;
+          })
+      : undefined;
+    const marksOff = (): void => {
+      marksGone = true;
+      worldMarks?.dispose();
+    };
+    const fieldOfView = (): number => {
+      const presenting = options.isPresenting?.() ?? false;
+      const eye = presenting ? (scene.activeCamera?.rigCameras[0] ?? scene.activeCamera) : null;
+      return fieldOfViewDegrees(camera, eye);
+    };
+    // One bound for all of this world's pages, made fresh per world load: more panels do not buy it more messages a
+    // second. The window is fixed, not sliding, so a burst across a second's edge can reach twice the rate.
+    const htmlOutgoing = outgoingLimiter();
+    const htmlPost = (id: string, data: SerializableValue): boolean =>
+      postToHtmlPage(registry.get(id), htmlSurfaces, data, (m) => log.warn(m), htmlOutgoing);
+    // The pages this world's scripts make (script-interface §7.1): only a world with scripts and a page to draw
+    // on can make one, so only such a world fetches them, alongside its script engine.
+    const pagesHost = options.htmlHost;
+    const htmlPages =
+      pagesHost && result.document.metadata.scripts.length > 0
+        ? (options.htmlPagesLoader ?? (() => import('./htmlPages')))()
+            .then((m) =>
+              m.createHtmlPages({
+                scene,
+                registry,
+                host: pagesHost,
+                surfaces: htmlSurfaces,
+                worldUrl: result.report.url,
+                refuses: (address) => worldAccessOf(scene).refuses(address),
+                screenChanged,
+                warn: (m2) => log.warn(m2),
+                createSurface: createHtmlSurface,
+                badScheme,
+                applyVemlTransform,
+                Vector3,
+                // A press the client took over a page is a press on this world, as one on the view is (notePress).
+                pressTaken: () => {
+                  if (activeWorld) lastPress = { id: (lastPress?.id ?? 0) + 1, at: Date.now(), world: activeWorld };
+                },
+              }),
+            )
+            .catch((err: unknown) => {
+              log.warn('[webverse] html: HTMLEntity.Create answers null', err);
+              return undefined;
+            })
+        : undefined;
 
     // Scripting: if the world declares `<script>` entries, load the
     // CODE-SPLIT QuickJS sandbox and execute the scripts in DECLARATION ORDER.
@@ -3014,6 +3468,13 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
 
     if (result.document.metadata.scripts.length > 0) {
       markStage('world-scripts-start');
+      // The cameras' rules, fetched since the hints were read, are awaited beside the script engine, not before it.
+      const camerasReady = camerasModule
+        ?.then((m) => (worldCameras = makeWorldCameras(m)))
+        .catch((err: unknown) => {
+          log.warn("[webverse] cameras: the rules for a world's own cameras failed to load; Camera.Create answers null", err);
+          return undefined;
+        });
       sandbox = await loadSandboxAndRunScripts(result.document, builtScriptReport, gen, {
         scene,
         registry,
@@ -3028,10 +3489,20 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
         ...(worldGroups ? { listedGroups: worldGroups } : {}),
         shadows,
         physics,
+        ...(camerasReady ? { worldCameras: camerasReady } : {}),
+        ...(marksReady ? { worldMarks: marksReady } : {}),
+        fieldOfView,
+        htmlPost,
+        ...(htmlPages ? { htmlPages } : {}),
+        worldFrame,
+        onWorldSky: (sky) => (worldSky = sky),
       });
       actionsSandbox = sandbox;
       if (disposed || gen !== generation) {
         sandbox?.dispose();
+        worldCameras?.dispose();
+        marksOff();
+        viewCameraOff();
         controller.dispose();
         registry.disposeAll();
         environment.dispose();
@@ -3079,6 +3550,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
             scriptInput: options.scriptInput,
             shadows,
             physics,
+            worldFrame,
           });
         } catch (err) {
           log.warn('[webverse] worldsync: entity API host failed to build — presence only', err);
@@ -3116,9 +3588,10 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
             visitorName(hostStore('visitor')),
           ...(bridge ? { bridge } : {}),
           ...(avatarUrl !== undefined ? { avatarUrl } : {}),
-          ...(options.visitorAvatar !== undefined ? { ownAvatarUrl: options.visitorAvatar } : {}),
+          ...(ownAvatar !== undefined ? { ownAvatarUrl: ownAvatar } : {}),
           // A brought avatar is worn only when it fits under the size this shell sets.
           avatarFits: sync.avatarFitsUnder(sync.AVATAR_MAX_BYTES, worldFetch),
+          avatarAllowed: peerAvatarAllowed,
           ...(options.roomTicket !== undefined ? { credential: options.roomTicket } : {}),
           // Joins/leaves/chat are the people channel; the reconnect
           // story (reconnecting/back/refused/ended) is the shell's own notice.
@@ -3222,6 +3695,13 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       );
     };
     const viewLookUnsubscribe = hints.subscribe((name) => {
+      if (name === 'view.tone') {
+        toneAsked = hints.get('view.tone');
+        const tone = resolveTone(toneAsked, { defaultLook: hasDefaultLook(scene) });
+        applyToneCurve(scene, tone.curve);
+        toneSaid(tone);
+        return;
+      }
       if (name.startsWith('view.')) raiseViewLook();
     });
     const viewLookFrame = scene.onBeforeRenderObservable.add(() => viewLook?.tick(engine.getDeltaTime()));
@@ -3264,6 +3744,9 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       ...(planets ? { planet: planets } : {}),
       planetWheelOff,
       viewLookOff,
+      viewCameraOff,
+      ...(worldCameras ? { worldCameras } : {}),
+      marksOff,
     };
     // The world's sounds, made while it was built or later, are its own from here.
     soundsHome = activeWorld;
@@ -3340,6 +3823,24 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       log.debug('[webverse] load: capability report', capabilityReport);
     }
     emitLifecycle({ kind: 'world-entered', url, title });
+    // The default look's sun shadow and ambient occlusion wait until the world is walkable.
+    if (hasDefaultLook(scene)) {
+      const world = activeWorld;
+      world.ambientOcclusion = startDefaultLook({
+        scene,
+        camera,
+        ...(engineKind ? { engineKind } : {}),
+        walkable: () => registry.walkableMeshes(),
+        shadows,
+        eye: { x: spawn.feet.x, y: spawn.feet.y + EYE_HEIGHT_M, z: spawn.feet.z },
+        shadowsChanged: () => {
+          if (activeWorld === world) state.shadows = shadows.report();
+        },
+        occlusion: options.ambientOcclusion?.() ?? false,
+        ...(options.ambientOcclusionLoader ? { occlusionLoader: options.ambientOcclusionLoader } : {}),
+        warn: (detail) => log.warn(`[webverse] ambient occlusion unavailable: ${detail}`),
+      }).ambientOcclusion;
+    }
     // A listed group's code is fetched now that the world is walkable, so its first use does not wait for it.
     if (worldGroups?.has('physics')) physics.prepare();
     if (worldGroups?.has('sound')) void worldSounds();
@@ -3352,9 +3853,13 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       parent: TransformNode | null,
       lighting: boolean,
       doc: VemlDocument = result.document,
+      // Whose entities these are: another document's (an include, or what an include composes) or the root world's
+      // own (its prototypes' instances, its placements, its lod levels). Told, not guessed from where they hang.
+      included: boolean = doc !== result.document,
     ): Promise<void> => {
       const arrived: LodHandle[] = [];
       return buildWorld(doc, scene, registry, {
+        ...(included ? { included: true } : {}),
         ...(assetLevels ? { assetLevels } : {}),
         detailError: () => hints.get('view.detail-error'),
         onProgress,
@@ -3368,7 +3873,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
         honorEmbeddedLights: lighting,
         shadows,
         htmlHost: options.htmlHost,
-        onHtmlBuilt: (surface) => htmlSurfaces.push(surface),
+        onHtmlBuilt: (surface) => htmlBuilt(htmlSurfaces, surface),
         rootEntities: entities,
         rootParent: parent,
         deferral,
@@ -3484,7 +3989,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     const prototypeWork: Array<Promise<PrototypeOutcome[]>> = [];
     const childPrototypes = (child: VemlDocument): Promise<PrototypeOutcome[]> => {
       const work = composePrototypes(child, gen, entered, budget, [], (entities, parent) =>
-        buildUnder(entities, parent, lightingOf(child)),
+        buildUnder(entities, parent, lightingOf(child), result.document, true),
       );
       prototypeWork.push(work);
       return work;
@@ -3567,7 +4072,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       result.report.url,
       gen,
       entered,
-      planetsToo((child, parent) => buildUnder(child.environment.entities, parent, lightingOf(child))),
+      planetsToo((child, parent) => buildUnder(child.environment.entities, parent, lightingOf(child), result.document, true)),
       childPrototypes,
       budget,
       declaredBoxes,
@@ -3629,38 +4134,21 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     unloadWorld(): void {
       unloadNow();
     },
-    tickScripts(deltaMs: number): void {
+    tickScripts(deltaMs: number, drawsFrame = true): void {
       // The render-loop hook (main.ts). Drives host time for the
       // active world's sandbox; no-op when no world / no scripts. Never throws
       // (a sandbox tick failure must not break the render loop).
       const world = activeWorld;
       if (!world) return;
-      // The 4.0 `on-load` ACTIONS fire ONCE, on the first tick after the
-      // world is live: every declared script has by now loaded, failed or timed
-      // out (§8.3), so a handler a script registered is in place. Scriptless
-      // worlds fire them too — a binding-free, script-free world may still
-      // name an action nobody handles, which is a legal no-op.
-      if (world.pendingOnLoadActions.length > 0) {
-        const pending = world.pendingOnLoadActions.splice(0, world.pendingOnLoadActions.length);
-        for (const p of pending) fireAction(world.actions, p.action, { entity: p.entityId }, 'on-load');
-      }
-      if (!world.sandbox) return;
-      // Fire the entity `on-load-event` handlers ONCE, on the FIRST
-      // tick after the world is live + scripts ran. The scene exists and
-      // the handler function is defined, so an Entity/World API call inside it
-      // works. Drained (spliced) BEFORE the sandbox tick / timers.
-      if (world.pendingOnLoad.length > 0) {
-        const pending = world.pendingOnLoad.splice(0, world.pendingOnLoad.length);
-        for (const expr of pending) {
-          const err = world.sandbox.dispatch(expr, '(on-load-event)');
-          if (err) {
-            log.error(
-              `[webverse] script: ${err.interrupted ? 'interrupted' : 'error'} in on-load-event: ${err.message}`,
-            );
-          }
+      // The first tick is the last of the world's load: a light its on-load handlers make counts as there at load.
+      if (!world.ticked) {
+        world.ticked = true;
+        if (world.environment.atLoad) {
+          world.environment.atLoad(() => tickWorld(world, deltaMs, drawsFrame));
+          return;
         }
       }
-      world.sandbox.tick(deltaMs);
+      tickWorld(world, deltaMs, drawsFrame);
     },
     updateFollowers(): void {
       // The render-loop hook (main.ts/selfBootCore.ts). Drives the
@@ -3922,7 +4410,16 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       return (activeWorld?.worldsync?.state().members ?? []).map((m) => ({ name: m.name, self: m.self }));
     },
 
-    coreInput(input: CoreInput, data: unknown, meta?: { pointerFree?: boolean }): void {
+    isInputBound(input: BindableInput): boolean {
+      return activeWorld?.bindings.has(input) === true;
+    },
+
+    notePress(free: boolean): void {
+      if (!free && activeWorld) lastPress = { id: (lastPress?.id ?? 0) + 1, at: Date.now(), world: activeWorld };
+      else if (free && activeWorld) lastFreeOn = activeWorld;
+    },
+
+    coreInput(input: BindableInput, data: unknown, meta?: { pointerFree?: boolean }): void {
       const world = activeWorld;
       if (!world) return;
       // A press gets into a car, or out of the one being driven; the world's own binding still hears it. The click
@@ -3955,10 +4452,13 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       const rect = canvas?.getBoundingClientRect?.();
       const width = canvas?.clientWidth || engine.getRenderWidth();
       const height = canvas?.clientHeight || engine.getRenderHeight();
+      // While the pointer is held to look around, the keyboard is the world's: a page that had it gives it up.
+      const focused = pointerLocked ? options.htmlHost?.document.activeElement : null;
       for (const surface of world.htmlSurfaces) {
         try {
           surface.project(world.camera, width, height, rect?.left ?? 0, rect?.top ?? 0);
           surface.setInteractive(!pointerLocked);
+          if (focused && focused === surface.iframe) surface.iframe.blur();
         } catch {
           /* a projection failure must not break the frame */
         }
@@ -3967,9 +4467,11 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     qualityChanged(): void {
       const world = activeWorld;
       if (!world) return;
+      world.ambientOcclusion?.set((options.ambientOcclusion?.() ?? false) && hasDefaultLook(world.scene));
       world.shadows.setCasterCap(options.shadowCasters?.() ?? Infinity);
       const detail = options.shadowDetail?.();
-      if (detail) world.shadows.setDetail(detail);
+      // The world's shadow reach stands in for the tier's distance; the tier still says whether there are shadows.
+      if (detail) world.shadows.setDetail({ ...detail, distance: shadowReachOf((n) => hints.get(n), detail.distance) });
       void world.shadows.setMapSize(options.shadowMapSize?.() ?? DEFAULT_SHADOW_MAP_SIZE).then(() => {
         if (activeWorld === world) state.shadows = world.shadows.report();
       });
@@ -4027,6 +4529,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       htmlWindow?.removeEventListener('message', onHtmlMessage);
       buildingSurfaces = undefined;
       heldHtmlMessages.length = 0;
+      void htmlScreens?.then((screens) => screens?.dispose());
     },
   };
 }

@@ -14,12 +14,15 @@ export const PICTURE_SIZE = { width: 1280, height: 720 };
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
 
-/** The current view as a PNG, or null where there is no camera to take it from. The engine's capture loads only when asked. */
-export async function shootView(scene: Scene): Promise<Blob | null> {
+/**
+ * The current view as a picture, or null where there is no camera to take it from: a PNG unless `type` names
+ * another kind, with `quality` (0 to 1) for a kind that loses detail. The engine's capture loads only when asked.
+ */
+export async function shootView(scene: Scene, type = 'image/png', quality?: number): Promise<Blob | null> {
   const camera = scene.activeCamera;
   if (!camera) return null;
   const { CreateScreenshotUsingRenderTargetAsync } = await import('@babylonjs/core/Misc/screenshotTools');
-  const data = await CreateScreenshotUsingRenderTargetAsync(scene.getEngine(), camera, PICTURE_SIZE, 'image/png');
+  const data = await CreateScreenshotUsingRenderTargetAsync(scene.getEngine(), camera, PICTURE_SIZE, type, undefined, undefined, undefined, undefined, undefined, undefined, quality);
   return pictureFromDataUrl(data);
 }
 

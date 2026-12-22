@@ -200,8 +200,7 @@ const THIS_MACHINE = ['http://127.0.0.1:*', 'http://localhost:*'];
  * A visitor may add a service of their own, which the page was not built
  * with, and a page cannot widen its own policy from script. So in the
  * markup a form may go to any https site as well as to the services named;
- * the page narrows that itself as it starts. It asks nobody but itself for
- * anything.
+ * the page narrows that itself as it starts. It asks the services nothing.
  *
  * A build whose own service is on this machine in the clear is one made to
  * be tried here, and lets a form go to this machine as well. A
@@ -328,6 +327,36 @@ const FRAMES_DOMAIN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]
  * none, nor the page's own origin (known to the build when
  * `WEBVERSE_HOST_ORIGIN` is set; the page checks again where it runs).
  * Unset, the page names none and offers no Blender files.
+ *
+ * `WEBVERSE_SIGN_IN` is the sign-in the page offers in its menu
+ * (src/outer/visitorSignIn.ts): the address of a service that tells the page
+ * who its visitor is, an https address or http on this machine, written as
+ * `<meta name="webverse-sign-in">`. Unset, the page offers no sign-in.
+ *
+ * `WEBVERSE_COUNT` is where the page counts the worlds opened in it
+ * (src/outer/visitCount.ts): an https address, or http on this machine,
+ * written as `<meta name="webverse-count">`. Unset, the page counts nothing.
+ *
+ * `WEBVERSE_WORLDS_FEED` is where the Worlds panel reads a list of worlds from
+ * (src/outer/worldsPanel.ts): an https address, or http on this machine,
+ * written as `<meta name="webverse-worlds-feed">`. Unset, the panel lists only
+ * the page's own worlds.
+ *
+ * `WEBVERSE_PRIVACY` and `WEBVERSE_TERMS` are the deployment's privacy policy
+ * and terms, which the menu links at its foot (src/outer/outerPolicy.ts): each
+ * an https address, or http on this machine, written as
+ * `<meta name="webverse-privacy">` and `<meta name="webverse-terms">`. The page
+ * links only an https one. Unset, the menu links none.
+ *
+ * `WEBVERSE_SERVICES` names the files of the services the page shows
+ * something of (src/outer/serviceFile.ts): https addresses apart by commas,
+ * at most four, each once, written as one `<meta name="webverse-services">`.
+ * The page asks for each after a world is in, and draws a service's name and
+ * links from its file; a file's feed, privacy policy and terms then stand in
+ * for the three settings above. Never in the clear, on this machine or off
+ * it: what a file says is shown to visitors under a service's name. The
+ * page's policy already lets it ask any https site, so naming a file widens
+ * nothing. Unset, the page asks no service for a file and shows none.
  */
 export function withOuterSettings(html, env) {
   let out = html;
@@ -364,6 +393,17 @@ export function withOuterSettings(html, env) {
   }
   const blender = (env.WEBVERSE_BLENDER_ADDRESS ?? '').trim();
   if (blender !== '') out = withBlenderAddress(out, blender, frames, (env.WEBVERSE_HOST_ORIGIN ?? '').trim());
+  const signIn = (env.WEBVERSE_SIGN_IN ?? '').trim();
+  if (signIn !== '') out = withAddressMeta(out, 'WEBVERSE_SIGN_IN', 'webverse-sign-in', signIn);
+  const count = (env.WEBVERSE_COUNT ?? '').trim();
+  if (count !== '') out = withAddressMeta(out, 'WEBVERSE_COUNT', 'webverse-count', count);
+  const feed = (env.WEBVERSE_WORLDS_FEED ?? '').trim();
+  if (feed !== '') out = withAddressMeta(out, 'WEBVERSE_WORLDS_FEED', 'webverse-worlds-feed', feed);
+  const privacy = (env.WEBVERSE_PRIVACY ?? '').trim();
+  if (privacy !== '') out = withAddressMeta(out, 'WEBVERSE_PRIVACY', 'webverse-privacy', privacy);
+  const terms = (env.WEBVERSE_TERMS ?? '').trim();
+  if (terms !== '') out = withAddressMeta(out, 'WEBVERSE_TERMS', 'webverse-terms', terms);
+  out = withServiceFiles(out, env.WEBVERSE_SERVICES ?? '');
   // A published page is given no worlds beside it (split-webverse-build.mjs): it names only worlds where worlds are.
   if (frames !== '') {
     if (lobby === '' || !/^https:/i.test(lobby)) {
@@ -396,6 +436,50 @@ function withBlenderAddress(html, address, frames, pageOrigin) {
   if (anchor === null) throw new Error('app.html has no webverse-frames-domain line to write Blender\'s address beside');
   const folder = url.href.endsWith('/') ? url.href : `${url.href}/`;
   return html.replace(anchor[0], () => `${anchor[0]}${anchor[1]}<meta name="webverse-blender" content="${folder}" />`);
+}
+
+/** The most service files a build may name; the page reads no more (src/outer/serviceFile.ts, MAX_SERVICE_FILES). */
+const MAX_SERVICE_FILES = 4;
+
+/** `html` naming the service files in `setting`, beside its frames domain; unchanged when it names none. Throws, naming the setting, on anything but https addresses, each once, at most four. */
+function withServiceFiles(html, setting) {
+  const named = setting.split(',').map((part) => part.trim()).filter((part) => part !== '');
+  if (named.length === 0) return html;
+  const files = [];
+  for (const address of named) {
+    let url = null;
+    try {
+      url = new URL(address);
+    } catch {
+      // Not an address: refused below.
+    }
+    if (url === null || url.protocol !== 'https:' || url.username !== '' || url.password !== '' || address.includes('#') || /["<>&\s]/.test(address)) {
+      throw new Error(`WEBVERSE_SERVICES has to be https addresses apart by commas, each with no name, password or fragment: ${address}`);
+    }
+    if (files.includes(url.href)) throw new Error(`WEBVERSE_SERVICES names the same file twice: ${url.href}`);
+    files.push(url.href);
+  }
+  if (files.length > MAX_SERVICE_FILES) throw new Error(`WEBVERSE_SERVICES names ${files.length} files, and the page reads at most ${MAX_SERVICE_FILES}`);
+  const anchor = /(\n[ \t]*)<meta name="webverse-frames-domain"[^>]*>/.exec(html);
+  if (anchor === null) throw new Error('app.html has no webverse-frames-domain line to write WEBVERSE_SERVICES beside');
+  return html.replace(anchor[0], () => `${anchor[0]}${anchor[1]}<meta name="webverse-services" content="${files.join(',')}" />`);
+}
+
+/** `html` with `address` as the `name` meta beside its frames domain. Throws, naming `setting`, on an address the page could not use: https, or http on this machine, with no name, password or fragment. */
+function withAddressMeta(html, setting, name, address) {
+  let url = null;
+  try {
+    url = new URL(address);
+  } catch {
+    // Not an address: refused below.
+  }
+  const ok = url !== null && (url.protocol === 'https:' || (url.protocol === 'http:' && isThisMachine(url.hostname)));
+  if (!ok || url.username !== '' || url.password !== '' || url.hash !== '' || address.includes('#') || /["<>&\s]/.test(address)) {
+    throw new Error(`${setting} has to be an https address, or http on this machine, with no name, password or fragment: ${address}`);
+  }
+  const anchor = /(\n[ \t]*)<meta name="webverse-frames-domain"[^>]*>/.exec(html);
+  if (anchor === null) throw new Error(`app.html has no webverse-frames-domain line to write ${setting} beside`);
+  return html.replace(anchor[0], () => `${anchor[0]}${anchor[1]}<meta name="${name}" content="${url.href}" />`);
 }
 
 /** The worlds a published page lists, from `WEBVERSE_WORLDS` (JSON); none when it is unset. Throws, naming it, on anything else. */

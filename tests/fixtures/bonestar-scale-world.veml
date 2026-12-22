@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Earth to the Moon at one unit to 100 km, with a 10 m spacecraft near the
+  Moon and an instrument camera on its nose. Earth's radius is 63.71 units,
+  the Moon's 17.37, the distance between them 3844, and the craft 0.0001.
+  The visitor arrives 50 m (0.0005) behind the craft.
+-->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0"
+      xmlns:hints="http://www.fivesqd.com/schemas/veml/4.0/profiles/client-hints"
+      version="4.0">
+  <metadata>
+    <title>Earth to Moon</title>
+    <profile>client-hints</profile>
+    <profile>lighting</profile>
+    <capability>view-control</capability>
+    <script src="bonestar-instrument.js"/>
+  </metadata>
+  <environment>
+    <background color="#000000ff"/>
+    <navigation modes="fly"/>
+    <entry-point id="default">
+      <position x="0" y="0" z="3826.6295"/>
+    </entry-point>
+    <hints:hints>
+      <hints:view near="0.00001" far="10000" fov="50" shadow-reach="0.02"/>
+    </hints:hints>
+    <primitive tag="earth" shape="sphere" color="#2a5caaff">
+      <transform><position x="0" y="0" z="0"/><scale x="127.42" y="127.42" z="127.42"/></transform>
+    </primitive>
+    <primitive tag="moon" shape="sphere" color="#9a9a9aff">
+      <transform><position x="0" y="0" z="3844"/><scale x="34.74" y="34.74" z="34.74"/></transform>
+    </primitive>
+    <primitive tag="spacecraft" shape="cube" color="#d8d8d8ff">
+      <transform><position x="0" y="0" z="3826.63"/><scale x="0.0001" y="0.00004" z="0.00004"/></transform>
+    </primitive>
+    <primitive tag="console-screen" shape="plane" color="#101010ff">
+      <transform><position x="0" y="0.00003" z="3826.6299"/><scale x="0.00002" y="0.00002" z="1"/></transform>
+    </primitive>
+  </environment>
+</veml>

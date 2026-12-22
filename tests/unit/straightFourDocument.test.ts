@@ -155,6 +155,19 @@ describe('the document in the start message', () => {
     c.port1.postMessage({ type: 'begin', world: WORLD, areas: {}, session: {}, document: { url: WORLD, finalUrl: 7, text: VEML } });
     expect((await again).start.document).toBeUndefined();
   });
+
+  it('whether the page can ask for an edit pass reaches StraightFour as sent, and anything but true is left out', async () => {
+    for (const [edits, seen] of [[true, true], ['yes', undefined]] as const) {
+      const parent = postBox();
+      const ev = events();
+      const started = startHosted({ secret: SECRET, parent, listen: ev.listen });
+      const { port1, port2 } = new MessageChannel();
+      opened.push(port1, port2);
+      ev.deliver(parent, { type: 'start' }, [port2]);
+      port1.postMessage({ type: 'begin', world: WORLD, areas: {}, session: {}, edits });
+      expect((await started).start.edits).toBe(seen);
+    }
+  });
 });
 
 describe('the folder a world is bound to', () => {

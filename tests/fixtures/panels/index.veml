@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A VEML 4.0 world with pages on the screen (§4.6 `screen`) beside a page
+     in the world. The left card is declared here; the right card is made by
+     the script; the wall page is in the world, ahead of the entry point. Each
+     page shows what the script sends it and sends back what the visitor
+     presses, and the script answers only the page that spoke. -->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0" version="4.0">
+  <metadata>
+    <title>Panels</title>
+    <script src="world.js"/>
+  </metadata>
+  <environment>
+    <entry-point id="default">
+      <position x="0" y="0" z="0"/>
+      <rotation x="0" y="0" z="0" w="1"/>
+    </entry-point>
+    <primitive tag="floor" shape="plane" color="#39424e">
+      <transform>
+        <position x="0" y="0" z="0"/>
+        <rotation x="0" y="0" z="0" w="1"/>
+        <scale x="40" y="1" z="40"/>
+      </transform>
+    </primitive>
+    <primitive tag="beacon" shape="cube" color="#c9a227">
+      <transform>
+        <position x="-2.5" y="0.5" z="6"/>
+        <rotation x="0" y="0" z="0" w="1"/>
+        <scale x="1" y="1" z="1"/>
+      </transform>
+    </primitive>
+    <html tag="left-card" url="card.html?name=left" screen="0.02 0.14 0.22 0.4" on-message="card.left"/>
+    <html tag="wall-page" url="card.html?name=wall" on-message="card.wall">
+      <transform>
+        <position x="1" y="1.5" z="5"/>
+        <rotation x="0" y="1" z="0" w="0"/>
+        <size x="2.4" y="1.6" z="1"/>
+      </transform>
+    </html>
+  </environment>
+</veml>

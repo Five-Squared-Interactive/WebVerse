@@ -8,10 +8,14 @@
 // change notice refetches the snapshot once per newer sequence; the keys
 // follow the hint, and the visitor's own setting wins.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createPlacementEditor, editKeys, type PlacementEditorOptions } from '../../src/scene/placements/placementEditor';
+import { VOUCHING_MAX_BYTES, VOUCHING_WAIT_MS } from '../../src/net/vouching';
 
 const ENTITIES = 'https://wos.example/garden/entities';
+/** The world document the visitor opened, and its description. */
+const DOC = 'https://worlds.example/w/garden/index.veml';
+const DESC = 'https://worlds.example/w/garden/placements.json';
 const description = {
   entities: ENTITIES,
   palette: 'https://wos.example/garden/palette',
@@ -30,7 +34,10 @@ const snapshot = () => ({
 
 interface Sent { method: string; url: string; headers: Record<string, string>; body?: unknown }
 
-function harness(over: Partial<PlacementEditorOptions> & { answer?: (s: Sent) => { status: number; body?: unknown }; vouched?: boolean } = {}) {
+function harness(over: Partial<PlacementEditorOptions> & { answer?: (s: Sent) => { status: number; body?: unknown }; vouched?: boolean; documents?: unknown } = {}) {
+  const warned: string[] = [];
+  /** Every request that carried a pass, whatever it was for. */
+  const withPass: string[] = [];
   const sent: Sent[] = [];
   const drawn: string[] = [];
   const notices: string[] = [];
@@ -44,10 +51,14 @@ function harness(over: Partial<PlacementEditorOptions> & { answer?: (s: Sent) =>
       return new Response(JSON.stringify({ ...snapshot(), world_seq: 41 + snapshots }), { status: 200 });
     }
     if (url === 'https://wos.example/.well-known/placement-writes.json') {
-      return new Response(JSON.stringify({ descriptions: over.vouched === false ? [] : ['https://worlds.example/w/garden/placements.json'] }), { status: 200 });
+      if (new Headers(init?.headers).has('authorization')) withPass.push(url);
+      // `documents: 'absent'` is a store that has not been brought up to date: it lists descriptions and no documents.
+      const documents = over.documents === 'absent' ? {} : { documents: { [DESC]: over.documents ?? [DOC] } };
+      return new Response(JSON.stringify({ descriptions: over.vouched === false ? [] : [DESC], ...documents }), { status: 200 });
     }
     const headers: Record<string, string> = {};
     new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
+    if (headers.authorization) withPass.push(url);
     const s: Sent = { method: init?.method ?? 'GET', url, headers, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) };
     sent.push(s);
     const a = answer(s);
@@ -55,7 +66,9 @@ function harness(over: Partial<PlacementEditorOptions> & { answer?: (s: Sent) =>
   }) as typeof fetch;
   const editor = createPlacementEditor({
     description,
-    descriptionUrl: 'https://worlds.example/w/garden/placements.json',
+    descriptionUrl: DESC,
+    documentUrl: DOC,
+    warn: (name) => warned.push(name),
     snapshot: snapshot(),
     hint: (name) => ({ 'placements.edit': 'auto', 'placements.edit-bar': 'auto', 'placements.edit-keys': 'auto' })[name] ?? '',
     pass: () => 'pass-token',
@@ -67,7 +80,7 @@ function harness(over: Partial<PlacementEditorOptions> & { answer?: (s: Sent) =>
     act: (name, data) => acted.push({ name, ...(data as object) }),
     ...over,
   });
-  return { editor, sent, drawn, notices, acted, snapshots: () => snapshots };
+  return { editor, sent, drawn, notices, acted, warned, withPass, snapshots: () => snapshots };
 }
 
 const settled = () => new Promise((r) => setTimeout(r, 20));
@@ -89,12 +102,137 @@ describe('the placement editor', () => {
     expect(h.sent).toEqual([]);
   });
 
+  it('a store whose vouching file never arrives is given up on: the editor is ready, and offers nothing', async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness({ fetchImpl: ((input: string | URL | Request) => (String(input).endsWith('/.well-known/placement-writes.json') ? new Promise<Response>(() => {}) : Promise.resolve(new Response('{}')))) as typeof fetch });
+      let ready = false;
+      void h.editor.ready().then(() => (ready = true));
+      await vi.advanceTimersByTimeAsync(VOUCHING_WAIT_MS - 1);
+      expect(ready).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ready).toBe(true);
+      expect(h.editor.offered()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a vouching file past its size vouches for nothing, however it reads', async () => {
+    const big = JSON.stringify({ descriptions: [DESC], documents: { [DESC]: [DOC] }, pad: 'x'.repeat(VOUCHING_MAX_BYTES) });
+    const h = harness({ fetchImpl: (async (input: string | URL | Request) => new Response(String(input).endsWith('/.well-known/placement-writes.json') ? big : JSON.stringify({ scopes: ['owner', 'placement'] }))) as typeof fetch });
+    await h.editor.ready();
+    expect(h.editor.vouched()).toBe(false);
+    expect(h.editor.offered()).toBe(false);
+  });
+
   it('sends nothing for a description the store does not vouch for', async () => {
     const h = harness({ vouched: false });
     await h.editor.ready();
     expect(h.editor.offered()).toBe(false);
     await h.editor.place('assets/bench.glb', T(5));
     expect(h.sent).toEqual([]);
+  });
+
+  // A description is a public file: a world anywhere can name another world's. The store says which documents
+  // a description is for, and a world that is not one of them gets nothing done in the visitor's name.
+  describe('a world that names another world’s description', () => {
+    const GRANTS = 'https://wos.example/garden/acl/self';
+    const granting = { ...description, edit: { policy: 'grants' as const, issuer: 'https://id.example/auth/v1', clientId: 'shell-client', grants: GRANTS } };
+    const borrower = 'https://borrower.example/evil/index.veml';
+
+    it('sends the visitor’s pass nowhere: no grants read, no write, and editing is not offered', async () => {
+      const h = harness({ description: granting, documentUrl: borrower });
+      await h.editor.ready();
+      await settled();
+      expect(h.editor.offered()).toBe(false);
+      expect(h.editor.reason()).toBe('not-vouched');
+      expect(h.editor.vouched()).toBe(false);
+      await h.editor.place('assets/bench.glb', T(5));
+      await h.editor.move('bench-1', T(9));
+      await h.editor.remove('bench-1');
+      await settled();
+      expect(h.withPass).toEqual([]);
+      expect(h.sent).toEqual([]);
+      expect(h.editor.scopes()).toEqual([]);
+    });
+
+    it('is said once, by name, so a world that lost editing is told why', async () => {
+      const h = harness({ documentUrl: borrower });
+      await h.editor.ready();
+      h.editor.reason();
+      h.editor.reason();
+      expect(h.warned).toEqual(['veml:placements:document-not-vouched']);
+    });
+
+    it('a store that lists descriptions and no documents vouches for no document, and that is said too', async () => {
+      const h = harness({ description: granting, documents: 'absent' });
+      await h.editor.ready();
+      await settled();
+      expect(h.editor.offered()).toBe(false);
+      expect(h.editor.reason()).toBe('not-vouched');
+      await h.editor.place('assets/bench.glb', T(5));
+      expect(h.withPass).toEqual([]);
+      expect(h.sent).toEqual([]);
+      expect(h.warned).toEqual(['veml:placements:document-not-vouched']);
+    });
+
+    it('is not let in by a document that only resembles a listed one, or by a wildcard', async () => {
+      for (const documentUrl of ['https://worlds.example.borrower.example/w/garden/index.veml', 'https://worlds.example/w/garden/index.veml.evil', 'https://worlds.example/w/garden/index.veml?x=1', 'http://worlds.example/w/garden/index.veml', 'https://worlds.example/w/other/index.veml']) {
+        const h = harness({ documentUrl });
+        await h.editor.ready();
+        expect(h.editor.vouched(), documentUrl).toBe(false);
+      }
+      for (const documents of [['*'], ['https://worlds.example/w/'], [''], 'https://worlds.example', [7, null], { 0: DOC }]) {
+        const h = harness({ documents });
+        await h.editor.ready();
+        expect(h.editor.vouched(), JSON.stringify(documents)).toBe(false);
+      }
+    });
+
+    it('the world’s own document, or any document on an origin the store lists, edits as before', async () => {
+      const own = harness({ description: granting, answer: (s) => (s.url === GRANTS ? { status: 200, body: { scopes: ['placement'] } } : { status: 200, body: { seq: 42 } }) });
+      await own.editor.ready();
+      await settled();
+      expect(own.editor.vouched()).toBe(true);
+      expect(own.editor.offered()).toBe(true);
+      expect(own.withPass).toEqual([GRANTS]);
+      const byOrigin = harness({ documents: ['https://worlds.example'], documentUrl: 'https://worlds.example/w/garden/annex.veml' });
+      await byOrigin.editor.ready();
+      expect(byOrigin.editor.offered()).toBe(true);
+      const withFragment = harness({ documentUrl: `${DOC}#spawn` });
+      await withFragment.editor.ready();
+      expect(withFragment.editor.offered()).toBe(true);
+      expect(own.warned.concat(byOrigin.warned, withFragment.warned)).toEqual([]);
+    });
+
+    it('under the WebVerse app it is not turned into a sign-in: with or without a pass, the borrowing world is refused', async () => {
+      const without = harness({ documentUrl: borrower, passFromHost: true, pass: () => null });
+      await without.editor.ready();
+      expect(without.editor.reason()).toBe('not-vouched');
+      const withOne = harness({ documentUrl: borrower, passFromHost: true });
+      await withOne.editor.ready();
+      expect(withOne.editor.reason()).toBe('not-vouched');
+      expect(withOne.withPass).toEqual([]);
+    });
+
+    it('before the store has answered at all, nothing is offered and nothing is sent', async () => {
+      // Not awaited: the vouching file has not come back yet.
+      const h = harness();
+      expect(h.editor.vouched()).toBe(false);
+      expect(h.editor.offered()).toBe(false);
+      await h.editor.place('assets/bench.glb', T(5));
+      expect(h.sent).toEqual([]);
+      expect(h.withPass).toEqual([]);
+    });
+
+    it('a write is refused in the editor itself, whatever its caller believed', async () => {
+      const h = harness({ documentUrl: borrower });
+      await h.editor.ready();
+      await h.editor.place('assets/bench.glb', T(5));
+      expect(h.sent).toEqual([]);
+      expect(h.drawn).toEqual([]);
+    });
   });
 
   it('places: drawn at once, then PUT with ?if_absent quoting the floor, the pass, and the record', async () => {
@@ -215,5 +353,43 @@ describe('the edit keys', () => {
 
   it('the visitor’s own setting wins over the hint', () => {
     expect(editKeys('e mouse-middle x', 'q mouse-left backspace')).toEqual({ place: 'q', grab: 'mouse-left', delete: 'backspace' });
+  });
+});
+
+describe('the placement editor under the WebVerse app, whose pass comes from the page around the frame', () => {
+  // The store vouches for the app's frame only when the frame asks with an edit pass, and the pass is asked for by
+  // the button that says "sign in to edit". So before there is a pass, an unvouched store is a sign-in, not a refusal.
+  it('with no pass and a store that has not vouched, asks the visitor to sign in to edit, and writes nothing', async () => {
+    const h = harness({ passFromHost: true, pass: () => null, vouched: false });
+    await h.editor.ready();
+    expect(h.editor.reason()).toBe('sign-in');
+    expect(h.editor.offered()).toBe(false);
+    await h.editor.place('assets/bench.glb', T(5));
+    expect(h.sent).toEqual([]);
+  });
+
+  it('with a pass and a store that still has not vouched, refuses, and writes nothing', async () => {
+    const h = harness({ passFromHost: true, vouched: false });
+    await h.editor.ready();
+    expect(h.editor.reason()).toBe('not-vouched');
+    expect(h.editor.offered()).toBe(false);
+    await h.editor.place('assets/bench.glb', T(5));
+    await h.editor.move('bench-1', T(6));
+    await h.editor.remove('bench-1');
+    expect(h.sent).toEqual([]);
+  });
+
+  it('with a pass and a store that vouches, edits as anywhere else', async () => {
+    const h = harness({ passFromHost: true });
+    await h.editor.ready();
+    expect(h.editor.reason()).toBe(null);
+    await h.editor.place('assets/bench.glb', T(5));
+    expect(h.sent.map((s) => s.method)).toEqual(['PUT']);
+  });
+
+  it('elsewhere, where the visitor signs in from the world itself, an unvouched store is still a refusal', async () => {
+    const h = harness({ pass: () => null, vouched: false });
+    await h.editor.ready();
+    expect(h.editor.reason()).toBe('not-vouched');
   });
 });

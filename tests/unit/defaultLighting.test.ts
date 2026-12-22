@@ -29,12 +29,19 @@ function makeScene(): { scene: Scene; dispose(): void } {
 
 /** NullEngine cannot build the real RawCubeTexture — a Texture stand-in keeps
  * the neutral-IBL wiring/disposal contract (mirrors applyEnvironment.test.ts). */
-function fakeNeutralFactory(scene: Scene): NeutralEnvironmentHandle {
+/** What each fake neutral environment was asked for: graded or flat, as built and as changed later. */
+const gradings: boolean[][] = [];
+function fakeNeutralFactory(scene: Scene, graded = false): NeutralEnvironmentHandle {
   const texture = new Texture(null, scene);
   texture.name = 'neutralEnvFake';
   scene.environmentTexture = texture;
+  const asked = [graded];
+  gradings.push(asked);
   return {
     texture: texture as unknown as NeutralEnvironmentHandle['texture'],
+    setGraded(on: boolean): void {
+      asked.push(on);
+    },
     dispose(): void {
       if (scene.environmentTexture === texture) scene.environmentTexture = null;
       texture.dispose();
@@ -131,6 +138,111 @@ describe('applyEnvironment default-lighting decision (AC2/AC3)', () => {
       expect(w.scene.lights.length).toBe(baseline); // returned
       expect(w.scene.environmentTexture).toBeNull();
     }
+    w.dispose();
+  });
+});
+
+describe('the default look: a warm sun over a cool sky fill, for a world that declares no look of its own', () => {
+  const sky = { loader: async () => ({ createProceduralSky: () => ({ setPickableFalse() {}, setSunDirection() {}, isReady: () => true, dispose() {} }) }) };
+  const light = <T,>(scene: Scene, name: string): T => scene.getLightByName(name) as unknown as T;
+  type Rgb = { r: number; g: number; b: number };
+  type Hemi = { diffuse: Rgb; groundColor: Rgb; specular: Rgb; intensity: number };
+  type Sun = { diffuse: Rgb; direction: { x: number; y: number; z: number }; intensity: number };
+
+  it('the sky fill is cool from above, darker and warm from the ground, and adds no highlight of its own', () => {
+    const w = makeScene();
+    const handle = createDefaultLightingProfile(w.scene, { style: 'look' });
+    const hemi = light<Hemi>(w.scene, DEFAULT_HEMISPHERIC_NAME);
+    expect(hemi.diffuse.b).toBeGreaterThan(hemi.diffuse.r);
+    expect(hemi.groundColor.r).toBeGreaterThan(hemi.groundColor.b);
+    expect(hemi.groundColor.r + hemi.groundColor.g + hemi.groundColor.b).toBeLessThan(hemi.diffuse.r + hemi.diffuse.g + hemi.diffuse.b);
+    expect([hemi.specular.r, hemi.specular.g, hemi.specular.b]).toEqual([0, 0, 0]);
+    handle.dispose();
+    w.dispose();
+  });
+
+  it('the sun is warm, carries the shape (brighter than the fill), and shines down from part way up the sky', () => {
+    const w = makeScene();
+    const handle = createDefaultLightingProfile(w.scene, { style: 'look' });
+    const sun = light<Sun>(w.scene, DEFAULT_KEY_NAME);
+    const hemi = light<Hemi>(w.scene, DEFAULT_HEMISPHERIC_NAME);
+    expect(handle.sun).toBe(w.scene.getLightByName(DEFAULT_KEY_NAME));
+    expect(sun.diffuse.r).toBeGreaterThan(sun.diffuse.b);
+    expect(sun.intensity).toBeGreaterThan(hemi.intensity);
+    const d = sun.direction;
+    const len = Math.hypot(d.x, d.y, d.z);
+    // Down at 38 degrees: neither overhead (flat) nor grazing (long, thin shadows).
+    expect(Math.asin(-d.y / len) * (180 / Math.PI)).toBeCloseTo(38, 0);
+    // From behind a visitor who arrives facing -Z, so what they see first is lit: the light travels toward -Z.
+    expect(d.z).toBeLessThan(0);
+    handle.dispose();
+    w.dispose();
+  });
+
+  it('a world with a look of its own keeps the rig every world had: white fill 0.7, white key 0.8 on a fixed slant', () => {
+    const w = makeScene();
+    createDefaultLightingProfile(w.scene);
+    const hemi = light<Hemi>(w.scene, DEFAULT_HEMISPHERIC_NAME);
+    const sun = light<Sun>(w.scene, DEFAULT_KEY_NAME);
+    expect(hemi.intensity).toBe(0.7);
+    expect([hemi.diffuse.r, hemi.diffuse.g, hemi.diffuse.b]).toEqual([1, 1, 1]);
+    expect([hemi.groundColor.r, hemi.groundColor.g, hemi.groundColor.b]).toEqual([0.3, 0.3, 0.35]);
+    expect(sun.intensity).toBe(0.8);
+    expect([sun.diffuse.r, sun.diffuse.g, sun.diffuse.b]).toEqual([1, 1, 1]);
+    expect([sun.direction.x, sun.direction.y, sun.direction.z]).toEqual([-0.5, -1, -0.6]);
+    w.dispose();
+  });
+
+  it("a world with a sky keeps that rig whatever its sun does, even below the horizon: the default look's sun never follows a sky", async () => {
+    for (const sunElevation of [20, -10]) {
+      const w = makeScene();
+      const env = await applyEnvironment({ kind: 'lite-procedural-sky', sky: { sunElevation, sunAzimuth: 90 } }, w.scene, { skyChunkLoader: sky.loader as never, ...NEUTRAL });
+      env.applyDefaultLightingAfterEntities?.(fakeRegistry([]), w.scene);
+      const d = light<Sun>(w.scene, DEFAULT_KEY_NAME).direction;
+      expect([d.x, d.y, d.z]).toEqual([-0.5, -1, -0.6]);
+      expect(light<Hemi>(w.scene, DEFAULT_HEMISPHERIC_NAME).intensity).toBe(0.7);
+      env.dispose();
+      w.dispose();
+    }
+  });
+
+  it('the neutral environment is graded only under the default look; standing down, it goes flat and the plain rig takes over', async () => {
+    gradings.length = 0;
+    const w = makeScene();
+    const plain = await applyEnvironment(COLOR_BG, w.scene, { ...NEUTRAL });
+    plain.applyDefaultLightingAfterEntities?.(fakeRegistry([]), w.scene);
+    expect(gradings.at(-1)).toEqual([false]);
+    plain.dispose();
+
+    const look = await applyEnvironment(COLOR_BG, w.scene, { ...NEUTRAL, defaultLook: true });
+    look.applyDefaultLightingAfterEntities?.(fakeRegistry([]), w.scene);
+    expect(gradings.at(-1)).toEqual([true]);
+    expect(light<Sun>(w.scene, DEFAULT_KEY_NAME).intensity).toBe(1.4);
+    // A world's light arrives after entry: the look's rig gives way to the plain one (the world stays lit), and the
+    // environment goes flat.
+    const lookSun = w.scene.getLightByName(DEFAULT_KEY_NAME)!;
+    look.standDownLook?.();
+    expect(lookSun.isDisposed()).toBe(true);
+    expect(light<Sun>(w.scene, DEFAULT_KEY_NAME).intensity).toBe(0.8);
+    expect(light<Hemi>(w.scene, DEFAULT_HEMISPHERIC_NAME).intensity).toBe(0.7);
+    expect(w.scene.lights.filter((l) => l.name === DEFAULT_KEY_NAME || l.name === DEFAULT_HEMISPHERIC_NAME)).toHaveLength(2);
+    expect(look.info.defaultLightingProfileApplied).toBe(true);
+    expect(gradings.at(-1)).toEqual([true, false]);
+    // A background swapped in later is not graded again.
+    await look.setBackground?.({ kind: 'color', color: '#303030ff' });
+    expect(gradings.at(-1)).toEqual([false]);
+    look.dispose();
+    w.dispose();
+  });
+
+  it('a look stood down before the rig is decided means the plain rig', async () => {
+    const w = makeScene();
+    const env = await applyEnvironment(COLOR_BG, w.scene, { ...NEUTRAL, defaultLook: true });
+    env.standDownLook?.();
+    env.applyDefaultLightingAfterEntities?.(fakeRegistry([]), w.scene);
+    expect(light<Sun>(w.scene, DEFAULT_KEY_NAME).intensity).toBe(0.8);
+    expect(env.info.defaultLightingProfileApplied).toBe(true);
+    env.dispose();
     w.dispose();
   });
 });

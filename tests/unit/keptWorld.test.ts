@@ -44,6 +44,25 @@ describe('a world kept for a hand-over', () => {
     expect(await takeFromService(win, 3_000)).toBeNull();
   });
 
+  it('keeps the picture taken of it beside it, not among its files, and gives it back with it, once', async () => {
+    const { win, all } = fakeWindow();
+    const shot = new Uint8Array([0xff, 0xd8, 0xff, 9]);
+    expect(await keepForService(win, { ...WORLD, picture: shot }, 1_000)).toBe(true);
+    expect([...all.keys()]).toEqual(['webverse-kept']);
+    const back = await takeFromService(win, 2_000);
+    expect(back?.files.map((f) => f.path)).toEqual(['index.veml', 'assets/model.glb']);
+    expect(back?.picture).toEqual(shot);
+    expect([...all.keys()]).toEqual([]);
+    // A world kept after it, with none, comes back with none.
+    await keepForService(win, { ...WORLD, picture: shot }, 1_000);
+    await keepForService(win, WORLD, 1_000);
+    expect((await takeFromService(win, 2_000))?.picture).toBeUndefined();
+    // And a picture is not given back any longer than the world it is of.
+    await keepForService(win, { ...WORLD, picture: shot }, 1_000);
+    expect(await takeFromService(win, 1_000 + KEPT_FOR_MS + 1)).toBeNull();
+    expect([...all.keys()]).toEqual([]);
+  });
+
   it('is in a cache of its own, apart from the one a worker answers from, and under no address a worker serves', async () => {
     const { win, all } = fakeWindow();
     await keepForService(win, WORLD, 1_000);

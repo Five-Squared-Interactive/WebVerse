@@ -18,6 +18,8 @@
 import { buildWorld, type BuiltWorld } from '@fivesqd/ingest/browser';
 import converterWasmUrl from 'assimpjs/dist/assimpjs.wasm?url';
 import { classifyImport, type ImportFile } from './importFiles';
+import { blenderOutputs } from './blendOutputs';
+import { worldOptionsOf, type PlaceRequest } from './placeChoices';
 import { summarizeImport } from './importSummary';
 import { ensureImportServer, ImportServerUnavailable } from './importServer';
 import { stageWorldFiles, type StagedWorld } from './worldInMemory';
@@ -33,6 +35,8 @@ export interface ImportDeps {
   loadWorld(url: string): Promise<VemlParseResult>;
   /** Leaves the current world and clears its address, so the imported one is not mistaken for it. */
   clearWorld(): void;
+  /** The scene on show, for a picture of the view when the page around a file's frame asks for one (viewPicture.ts). */
+  scene?: () => unknown;
   /**
    * Takes the built world in place of this page's own card. A page that
    * only converts and shows, and leaves saving and publishing to the page
@@ -286,8 +290,14 @@ export async function presentStaged(doc: Document, p: StagedPresentation, deps: 
  * there is no import server the conversion still stands and the folder can
  * still be saved. Shared by every kind of import.
  */
-export async function presentBuilt(doc: Document, built: BuiltWorld, modelName: string, deps: ImportDeps): Promise<void> {
+export async function presentBuilt(doc: Document, built: BuiltWorld, modelName: string, deps: ImportDeps, keepView = false): Promise<void> {
   if (deps.handBack) {
+    // Only where visitors start changed: the world on screen is the same, so it is handed back to be saved and
+    // nothing here is reloaded.
+    if (keepView) {
+      deps.handBack({ title: built.title, files: built.files }, true);
+      return;
+    }
     // Shown here, kept there: the page around this one has the save and the publish, and gets the world
     // whether or not this page could open it.
     let shown = false;
@@ -338,31 +348,50 @@ export async function presentBuilt(doc: Document, built: BuiltWorld, modelName: 
 /**
  * Run one import: classify, convert, open, offer to save. Failures end in the
  * card, never in a rejection: the stage is the surface for them.
+ *
+ * `request`: the visitor's choices (placeChoices.ts), for a world made again
+ * with the converter options they chose, under the name they gave. A
+ * `.blend` made again comes with what Blender wrote, and is assembled from
+ * that here with no Blender.
  */
-export async function runImport(doc: Document, files: readonly ImportFile[], deps: ImportDeps): Promise<void> {
+export async function runImport(doc: Document, files: readonly ImportFile[], deps: ImportDeps, request?: PlaceRequest): Promise<void> {
   const classified = classifyImport(files);
   if (classified.kind === 'refused') {
     showStage(doc, 'failed', 'Cannot open this', [classified.reason], [closeCard(doc)]);
     return;
   }
   const { model, sidecars } = classified;
-  if (classified.kind === 'blend') {
+  if (classified.kind === 'blend' && !request?.blender) {
     const { importBlend } = await import('./blendImport');
     return importBlend(doc, model, sidecars, deps);
   }
-  const title = stem(model.name);
-  showStage(doc, 'converting', `Opening ${model.name}`, ['Converting the model into a world. This runs here, in your browser; nothing is uploaded.']);
+  const title = request?.title || stem(model.name);
+  const place = request?.options ?? {};
+  // A rebuild that keeps the view (Start here) is made quietly: nothing on screen changes.
+  if (!request?.keepView)
+    showStage(
+      doc,
+      'converting',
+      request ? `Making ${title} again` : `Opening ${model.name}`,
+      ['Converting the model into a world. This runs here, in your browser; nothing is uploaded.'],
+    );
   let built: BuiltWorld;
   try {
     built = await buildWorld(
-      { name: model.name, bytes: model.bytes, files: sidecars },
+      {
+        name: model.name,
+        bytes: model.bytes,
+        files: sidecars,
+        ...(request?.blender ? { converted: blenderOutputs(request.blender) } : {}),
+        ...(place.sky ? { sky: place.sky } : {}),
+      },
       // The build serves the converter's WebAssembly file at an address of
       // its own; the converter would otherwise look beside its moved module.
-      { toolVersion: 'webverse', title, forceMaterialDefaults: true, locateConverterWasm: () => converterWasmUrl, ...(await newWorldRoom()) },
+      { toolVersion: 'webverse', title, forceMaterialDefaults: true, locateConverterWasm: () => converterWasmUrl, ...(await newWorldRoom()), ...worldOptionsOf(place) },
     );
   } catch (err) {
     showStage(doc, 'failed', `Could not open ${model.name}`, [err instanceof Error ? err.message : String(err)], [closeCard(doc)]);
     return;
   }
-  await presentBuilt(doc, built, model.name, deps);
+  await presentBuilt(doc, built, model.name, deps, request?.keepView === true);
 }

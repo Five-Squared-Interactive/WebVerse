@@ -50,6 +50,7 @@ import { testCutoutsByTheirPicture } from './cutoutDepth';
 import { addMeshReadyCheck } from './meshReadiness';
 import { materialArrivals } from './materialArrivals';
 import { isAway, takePlugin } from './awayMaterials';
+import { atEachBind, drawOrigin } from '../drawOrigin';
 
 /** Every input the clouds' shader takes, in both languages. */
 export const CLOUD_UNIFORMS = [
@@ -714,6 +715,13 @@ export function createClouds(scene: Scene, layer: CloudLayer, opts: { engineKind
     material.setColor3('cloudColor', new Color3(...l.color));
   };
   setLayer(layer);
+  // The eye and the planet's centre, handed to the shader each time the layer is drawn, counted from where the scene
+  // is drawn about: the sphere's own points reach the shader counted from there, in the march's target as on screen.
+  const places = { eye: new Vector3(), centre: new Vector3() };
+  atEachBind(material, scene, (inputs, origin) => {
+    inputs.setFloat3('eye', places.eye.x - origin.x, places.eye.y - origin.y, places.eye.z - origin.z);
+    inputs.setFloat3('centre', places.centre.x - origin.x, places.centre.y - origin.y, places.centre.z - origin.z);
+  });
   return {
     setLayer,
     update(eye, centre, toPlanet, sun, timeS, haze, strength = 1, drawn) {
@@ -727,8 +735,8 @@ export function createClouds(scene: Scene, layer: CloudLayer, opts: { engineKind
       // From outside the shell, its near side; from within, its far side.
       if (volume) material.cullBackFaces = Vector3.Distance(eye, centre) > outerRadius;
       offscreen?.update(material.cullBackFaces);
-      material.setVector3('eye', eye);
-      material.setVector3('centre', centre);
+      places.eye.copyFrom(eye);
+      places.centre.copyFrom(centre);
       material.setMatrix('toPlanet', toPlanet);
       material.setVector3('sunDirection', sun);
       material.setFloat('time', timeS);
@@ -1112,11 +1120,13 @@ class CloudShadowPlugin extends MaterialPluginBase {
     };
   }
 
-  override bindForSubMesh(ubo: UniformBuffer): void {
+  override bindForSubMesh(ubo: UniformBuffer, scene: Scene): void {
     if (!this._isEnabled) return;
     const s = this.state;
     const v4 = (a: number[]) => [a[0] ?? 0, a[1] ?? 0, a[2] ?? 0, a[3] ?? 0] as const;
-    ubo.updateFloat3('cloudShadowCentre', s.centre.x, s.centre.y, s.centre.z);
+    // Counted from where the scene is drawn about, as the point drawn is.
+    const origin = drawOrigin(scene);
+    ubo.updateFloat3('cloudShadowCentre', s.centre.x - origin.x, s.centre.y - origin.y, s.centre.z - origin.z);
     ubo.updateMatrix('cloudShadowToPlanet', s.toPlanet);
     ubo.updateFloat3('cloudShadowSun', s.sun.x, s.sun.y, s.sun.z);
     ubo.updateFloat('cloudShadowTime', s.timeS);

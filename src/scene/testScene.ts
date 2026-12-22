@@ -20,7 +20,7 @@ import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
 import { Scene } from '@babylonjs/core/scene';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
-import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import { TargetCamera } from '@babylonjs/core/Cameras/targetCamera';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder';
@@ -34,7 +34,7 @@ export const PLATFORM_TOP_Y = 1.5;
 
 export interface TestSceneResult {
   scene: Scene;
-  camera: FreeCamera;
+  camera: TargetCamera;
   /** Player spawn (FEET position). */
   spawnFeet: Vector3;
   /** The explicit walkable designation for the ground probe. */
@@ -50,7 +50,7 @@ export function createTestScene(engine: AbstractEngine): TestSceneResult {
 
   // The first-person controller owns this camera's position and rotation
   // every tick; the initial values here are placeholders only.
-  const camera = new FreeCamera('camera', new Vector3(0, 1.75, -6), scene);
+  const camera = new TargetCamera('camera', new Vector3(0, 1.75, -6), scene);
 
   // Lit scene: hemispheric ambient + a directional key light.
   const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);

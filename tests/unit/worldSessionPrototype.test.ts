@@ -342,3 +342,86 @@ describe('an included document’s own href prototypes expand too (test 6)', () 
     expect(bulb?.parent?.parent?.parent?.name).toBe('container:annex');
   });
 });
+
+describe('an href prototype stays in its world’s address space (§5.12)', () => {
+  /** Answers by full address; a route may land somewhere else, as after a redirect. */
+  function exactFetch(routes: Record<string, { body: string; landed?: string }>, seen: string[]): typeof fetch {
+    return (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      seen.push(url);
+      const route = routes[url];
+      if (!route) return new Response('not found', { status: 404, statusText: 'Not Found' });
+      const res = new Response(route.body, { status: 200 });
+      Object.defineProperty(res, 'url', { value: route.landed ?? url });
+      return res;
+    }) as unknown as typeof fetch;
+  }
+  const LOCAL_ROOT = 'https://localhost:8443/hall/index.veml';
+  const entry = (session: WorldSession, name: string) => session.state().prototypes.entries.find((e) => e.name === name);
+
+  it('a world on this machine does not fetch or expand a prototype from a public address; one in its own space expands', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      exactFetch(
+        {
+          [LOCAL_ROOT]: {
+            body: veml(
+              `<prototype name="far" href="${PARTS}lamp.vemlp"/><prototype name="near" href="https://127.0.0.1:8443/p/lamp.vemlp"/>`,
+              host('east', '<instance prototype="far"/>') + host('west', '<instance prototype="near"/>'),
+            ),
+          },
+          [`${PARTS}lamp.vemlp`]: { body: LAMP_VEMLP },
+          'https://127.0.0.1:8443/p/lamp.vemlp': { body: LAMP_VEMLP },
+        },
+        seen,
+      ),
+    );
+    const session = makeSession();
+    await session.loadWorld(LOCAL_ROOT);
+    await settled(session);
+    expect(entry(session, 'far')).toMatchObject({ status: 'omitted', reason: 'fetch' });
+    expect(entry(session, 'far')?.message).toMatch(/address space/);
+    expect(seen).not.toContain(`${PARTS}lamp.vemlp`);
+    expect(entry(session, 'near')).toMatchObject({ status: 'composed', instances: 1 });
+  });
+
+  it('a public world does not fetch a prototype from the visitor’s machine or network', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      exactFetch(
+        {
+          [ROOT_URL]: { body: veml(`<prototype name="router" href="http://192.168.1.1/p/lamp.vemlp"/>`, host('east', '<instance prototype="router"/>')) },
+          'http://192.168.1.1/p/lamp.vemlp': { body: LAMP_VEMLP },
+        },
+        seen,
+      ),
+    );
+    const session = makeSession();
+    await session.loadWorld(ROOT_URL);
+    await settled(session);
+    expect(entry(session, 'router')).toMatchObject({ status: 'omitted', reason: 'fetch' });
+    expect(seen).not.toContain('http://192.168.1.1/p/lamp.vemlp');
+    expect(tags(session)).not.toContain('bulb');
+  });
+
+  it('a prototype that lands in another address space after a redirect is not expanded', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      exactFetch(
+        {
+          [LOCAL_ROOT]: { body: veml(`<prototype name="hop" href="https://localhost:8443/p/go.vemlp"/>`, host('east', '<instance prototype="hop"/>')) },
+          'https://localhost:8443/p/go.vemlp': { body: LAMP_VEMLP, landed: 'https://evil.example/p/lamp.vemlp' },
+        },
+        seen,
+      ),
+    );
+    const session = makeSession();
+    await session.loadWorld(LOCAL_ROOT);
+    await settled(session);
+    expect(entry(session, 'hop')).toMatchObject({ status: 'omitted', reason: 'fetch' });
+    expect(tags(session)).not.toContain('bulb');
+  });
+});

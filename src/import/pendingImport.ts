@@ -34,6 +34,20 @@ export interface OpenedWorld {
   modelName: string;
   lines: string[];
   files: Array<{ path: string; url: string }>;
+  /** Where each file Blender wrote is kept, by its path under `/out/`: what the world can be built again from with no Blender. */
+  blender?: Array<{ path: string; url: string }>;
+}
+
+/** Keeps what Blender wrote beside the opened world, and says where each file is. */
+export async function stashBlenderOutput(store: PendingStore, scopeUrl: string, files: Readonly<Record<string, Uint8Array>>): Promise<Array<{ path: string; url: string }>> {
+  const kept: Array<{ path: string; url: string }> = [];
+  for (const [path, bytes] of Object.entries(files)) {
+    if (!path.startsWith('/out/')) continue;
+    const url = new URL(`${IMPORT_PREFIX}pending/blender/${encodeURIComponent(path.slice('/out/'.length))}`, scopeUrl).href;
+    await store.put(url, bytes, 'application/octet-stream');
+    kept.push({ path, url });
+  }
+  return kept;
 }
 
 const openedUrl = (scopeUrl: string): string => new URL(`${IMPORT_PREFIX}pending/opened.json`, scopeUrl).href;

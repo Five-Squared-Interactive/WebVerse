@@ -198,12 +198,12 @@ body {
     animation: none;
   }
 }
-/* Said over the middle of the world to a visitor who has not clicked it yet.
-   It is never in the way of that click. */
+/* Said low over the world, above the bar, to a visitor who has not clicked it yet: a world's middle is
+   where it shows what it has to say. It is never in the way of that click. */
 #outer-cue {
   position: absolute;
   left: 50%;
-  top: 50%;
+  bottom: 104px;
   z-index: 1;
   width: max-content;
   max-width: calc(100% - 48px);
@@ -216,7 +216,7 @@ body {
     sans-serif;
   text-align: center;
   overflow-wrap: anywhere;
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
   pointer-events: none;
 }
 
@@ -621,7 +621,13 @@ body {
 }
 
 /* The worlds on offer: a picture, a name, a site. */
-#outer-lobby-list {
+/* Over the worlds last opened in this browser, under the list of places. */
+#outer-recent-heading {
+  margin: 16px 0 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+:is(#outer-lobby-list, #outer-recent-list) {
   display: flex;
   flex-wrap: wrap;
   gap: 24px;
@@ -629,7 +635,7 @@ body {
   padding: 0;
   list-style: none;
 }
-#outer #outer-lobby-list button {
+#outer :is(#outer-lobby-list, #outer-recent-list) button {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -638,7 +644,7 @@ body {
   border-radius: 16px;
   text-align: left;
 }
-#outer-lobby-list img,
+:is(#outer-lobby-list, #outer-recent-list) img,
 .outer-world-tile {
   box-sizing: border-box;
   width: 232px;
@@ -658,8 +664,8 @@ body {
     system-ui,
     sans-serif;
 }
-#outer-lobby-list button:hover img,
-#outer-lobby-list button:hover .outer-world-tile {
+:is(#outer-lobby-list, #outer-recent-list) button:hover img,
+:is(#outer-lobby-list, #outer-recent-list) button:hover .outer-world-tile {
   outline: 3px solid var(--primary);
 }
 .outer-world-title {
@@ -682,6 +688,26 @@ body {
   width: min(420px, calc(100% - 24px));
   padding: 24px;
   transform: none;
+}
+/* On a window too short for every row, the menu scrolls, and its bar is plain to see: a thin line in the glass's
+   colour went unnoticed, and the rows below it with it. */
+#outer #outer-menu-panel {
+  scrollbar-width: auto;
+  scrollbar-color: var(--fg-soft) transparent;
+}
+/* Signing in, first in the menu: the name the visitor is shown by, over its row. */
+#outer-account {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+#outer #outer-signed-in-as {
+  margin: 0;
+  padding: 0 10px;
+  font-size: 15px;
 }
 /* A row of the menu: its picture, in the bar's style, then its words. The style's choice keeps to the right. */
 #outer .outer-row {
@@ -814,6 +840,16 @@ body {
 }
 #outer #outer-service-note {
   font-size: 14px;
+}
+/* The deployment's privacy policy and terms, small, at the foot of the menu. */
+#outer #outer-legal {
+  margin: 4px 0 0;
+  padding: 0 10px;
+  font-size: 13px;
+  opacity: 0.8;
+}
+#outer #outer-legal a {
+  color: inherit;
 }
 /* Asked once in the card, before a place goes to a service the visitor added. */
 #outer-confirm {
@@ -1076,7 +1112,7 @@ body {
 #outer .outer-phone-only {
   display: none;
 }
-/* From your computer and Worlds as rows of the menu are for a window too narrow to hold them in the bar. */
+/* Worlds as a row of the menu is for a window too narrow to hold it in the bar. */
 #outer .outer-narrow-only {
   display: none;
 }
@@ -1200,7 +1236,7 @@ body {
   #outer .outer-chip[aria-expanded='true'] {
     background: var(--primary);
   }
-  /* The bar holds Back, Lobby, the address, the card's button, From your phone, Worlds and Menu, which is all
+  /* The bar holds Back, Lobby, the address, the card's button, Open your own model, Worlds and Menu, which is all
      a phone's width has room for: Forward, Reload and Full screen are rows of the menu here. */
   #outer #outer-forward,
   #outer #outer-reload,
@@ -1232,15 +1268,15 @@ body {
     top: calc(82px + env(safe-area-inset-top));
     width: min(480px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   }
-  #outer-lobby-list {
+  :is(#outer-lobby-list, #outer-recent-list) {
     gap: 16px;
   }
-  #outer #outer-lobby-list button,
-  #outer-lobby-list img,
+  #outer :is(#outer-lobby-list, #outer-recent-list) button,
+  :is(#outer-lobby-list, #outer-recent-list) img,
   .outer-world-tile {
     width: 100%;
   }
-  #outer-lobby-list li {
+  :is(#outer-lobby-list, #outer-recent-list) li {
     flex: 1 1 140px;
   }
   #outer-look {
@@ -1263,7 +1299,7 @@ body {
     display: none;
   }
 }
-/* Then, where the address would have less than about 120 px, From your computer and Worlds become rows of the
+/* Then, where the address would have less than about 120 px, Open your own model and Worlds leave the bar for their rows of the
    Menu, leaving Back, Lobby, the address, the card's button and Menu. With the card's button in the bar that
    is below 460 px; without it, below 412 px. */
 @media (max-width: 459px) {

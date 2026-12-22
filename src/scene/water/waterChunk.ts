@@ -27,6 +27,7 @@ import { Color4 } from '@babylonjs/core/Maths/math.color';
 import { Matrix, Vector4 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
 import type { Material } from '@babylonjs/core/Materials/material';
+import { atEachBind, fromDrawnToRef } from '../drawOrigin';
 
 /** The most blockers one surface cuts away in the shader; the volume test honours every blocker regardless. */
 export const WATER_SHADER_BLOCKER_MAX = 8;
@@ -75,11 +76,12 @@ uniform mat4 worldViewProjection;
 uniform mat4 world;
 uniform float time;
 uniform float waves;
+uniform vec4 wavePhase;
 varying float vDepth;
 varying vec3 vWorldPos;
 void main(void) {
   vec4 wp = world * vec4(position, 1.0);
-  float lift = waves * 0.15 * 0.5 * (sin(wp.x * 0.8 + time * 1.3) + sin(wp.z * 0.6 + time * 0.9));
+  float lift = waves * 0.15 * 0.5 * (sin(wp.x * 0.8 + wavePhase.x + time * 1.3) + sin(wp.z * 0.6 + wavePhase.y + time * 0.9));
   wp.y += lift;
   vWorldPos = wp.xyz;
   vDepth = depth;
@@ -95,6 +97,7 @@ uniform vec4 deepColor;
 uniform float clarity;
 uniform float waves;
 uniform float time;
+uniform vec4 wavePhase;
 uniform float blockerCount;
 uniform mat4 blockerInverse[${WATER_SHADER_BLOCKER_MAX}];
 uniform vec4 blockerHalf[${WATER_SHADER_BLOCKER_MAX}];
@@ -107,7 +110,7 @@ void main(void) {
   }
   float t = clarity > 0.0 ? clamp(vDepth / clarity, 0.0, 1.0) : 1.0;
   vec4 col = mix(shallowColor, deepColor, t);
-  col.rgb += 0.04 * waves * sin(vWorldPos.x * 2.0 + vWorldPos.z * 1.7 + time * 2.0);
+  col.rgb += 0.04 * waves * sin(vWorldPos.x * 2.0 + vWorldPos.z * 1.7 + wavePhase.z + time * 2.0);
   gl_FragColor = col;
 }`;
 
@@ -118,12 +121,13 @@ uniform worldViewProjection: mat4x4f;
 uniform world: mat4x4f;
 uniform time: f32;
 uniform waves: f32;
+uniform wavePhase: vec4f;
 varying vDepth: f32;
 varying vWorldPos: vec3f;
 @vertex
 fn main(input: VertexInputs) -> FragmentInputs {
   var wp: vec4f = uniforms.world * vec4f(vertexInputs.position, 1.0);
-  var lift: f32 = uniforms.waves * 0.15 * 0.5 * (sin(wp.x * 0.8 + uniforms.time * 1.3) + sin(wp.z * 0.6 + uniforms.time * 0.9));
+  var lift: f32 = uniforms.waves * 0.15 * 0.5 * (sin(wp.x * 0.8 + uniforms.wavePhase.x + uniforms.time * 1.3) + sin(wp.z * 0.6 + uniforms.wavePhase.y + uniforms.time * 0.9));
   wp.y = wp.y + lift;
   vertexOutputs.vWorldPos = wp.xyz;
   vertexOutputs.vDepth = vertexInputs.depth;
@@ -138,6 +142,7 @@ uniform deepColor: vec4f;
 uniform clarity: f32;
 uniform waves: f32;
 uniform time: f32;
+uniform wavePhase: vec4f;
 uniform blockerCount: f32;
 uniform blockerInverse: array<mat4x4f, ${WATER_SHADER_BLOCKER_MAX}>;
 uniform blockerHalf: array<vec4f, ${WATER_SHADER_BLOCKER_MAX}>;
@@ -152,7 +157,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   var t: f32 = 1.0;
   if (uniforms.clarity > 0.0) { t = clamp(input.vDepth / uniforms.clarity, 0.0, 1.0); }
   var col: vec4f = mix(uniforms.shallowColor, uniforms.deepColor, t);
-  let shimmer: f32 = 0.04 * uniforms.waves * sin(input.vWorldPos.x * 2.0 + input.vWorldPos.z * 1.7 + uniforms.time * 2.0);
+  let shimmer: f32 = 0.04 * uniforms.waves * sin(input.vWorldPos.x * 2.0 + input.vWorldPos.z * 1.7 + uniforms.wavePhase.z + uniforms.time * 2.0);
   col = vec4f(col.rgb + vec3f(shimmer), col.a);
   fragmentOutputs.color = col;
 }`;
@@ -171,6 +176,12 @@ export function selectWaterShaderSources(engineKind?: string): WaterShaderSource
   return { shaderLanguage: ShaderLanguage.GLSL, vertexSource: VERTEX_SOURCE_GLSL, fragmentSource: FRAGMENT_SOURCE_GLSL };
 }
 
+/** An angle brought within one turn, 0 to 2π: a sine of it is the same, and it keeps its digits in single precision. */
+function turnOf(angle: number): number {
+  const t = angle % (2 * Math.PI);
+  return t < 0 ? t + 2 * Math.PI : t;
+}
+
 export function createWaterMaterial(spec: WaterMaterialSpec, scene: Scene, engineKind?: string): WaterMaterialHandle {
   const sources = selectWaterShaderSources(engineKind);
   const material = new ShaderMaterial(
@@ -187,6 +198,7 @@ export function createWaterMaterial(spec: WaterMaterialSpec, scene: Scene, engin
         'shallowColor',
         'deepColor',
         'clarity',
+        'wavePhase',
         'blockerCount',
         'blockerInverse',
         'blockerHalf',
@@ -216,7 +228,17 @@ export function createWaterMaterial(spec: WaterMaterialSpec, scene: Scene, engin
     halves.push(b ? new Vector4(b.half.x, b.half.y, b.half.z, 0) : new Vector4(0, 0, 0, 0));
   }
   material.setFloat('blockerCount', boxes.length);
-  material.setMatrices('blockerInverse', inverses);
+  // The surface's points reach the shader counted from where the scene is drawn about, so what is laid out in the
+  // world's own coordinates is handed over counted from there too, each time the water is drawn: the way into each
+  // box that cuts it, and how far along its waves that point is. The waves' part is worked out in doubles and kept
+  // within one turn, so the ripples stay where they are in the world and stay sharp however far out the water lies.
+  const about = new Matrix();
+  const cut = new Float32Array(16 * WATER_SHADER_BLOCKER_MAX);
+  atEachBind(material, scene, (inputs, origin) => {
+    for (let i = 0; i < WATER_SHADER_BLOCKER_MAX; i += 1) fromDrawnToRef(inverses[i]!, origin, about).copyToArray(cut, i * 16);
+    inputs.setMatrices('blockerInverse', cut);
+    inputs.setFloat4('wavePhase', turnOf(origin.x * 0.8), turnOf(origin.z * 0.6), turnOf(origin.x * 2.0 + origin.z * 1.7), 0);
+  });
   material.setArray4(
     'blockerHalf',
     halves.flatMap((h) => [h.x, h.y, h.z, h.w]),

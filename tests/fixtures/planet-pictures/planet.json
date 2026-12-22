@@ -1,0 +1,16 @@
+{
+  "format": "planet/1",
+  "terrain": "../sun-clock/terrain/tileset.json",
+  "nightLights": {
+    "src": "pictures/night.png"
+  },
+  "cloudMap": {
+    "frames": [
+      "pictures/clouds-0.png",
+      "pictures/clouds-1.png",
+      "pictures/clouds-2.png",
+      "pictures/clouds-3.png"
+    ],
+    "period": 21600
+  }
+}

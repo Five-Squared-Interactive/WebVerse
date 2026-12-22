@@ -15,6 +15,7 @@
  */
 import type { Placement, PlacementTransform, PlacementsDescription, PlacementsSnapshot } from './placements';
 import { readSnapshot } from './placements';
+import { readJsonWithin, vouchingOf, VOUCHING_MAX_BYTES, VOUCHING_WAIT_MS, type Vouching } from '../../net/vouching';
 
 export type EditOp = 'place' | 'move' | 'delete';
 export type EditReason = 'sign-in' | 'not-allowed' | 'not-found' | 'changed' | 'invalid' | 'unavailable';
@@ -23,11 +24,25 @@ export interface PlacementEditorOptions {
   description: PlacementsDescription;
   /** The description's own address, which the store's vouching file must list. */
   descriptionUrl: string;
+  /**
+   * The address of the world document the visitor opened. The store must list it among the documents the
+   * description is for: a description is a public file any world can name, and a world that is not one of its
+   * own gets no sign-in, no pass sent and no write (net/vouching.ts).
+   */
+  documentUrl: string;
+  /** A diagnostic, by name, for whoever is working out why a world offers no editing. */
+  warn?: (name: string, detail: string) => void;
   snapshot: PlacementsSnapshot;
   /** The world's hint in force, by name (`placements.edit`, …). */
   hint: (name: string) => string;
   /** The visitor's pass for this store, or null when they are not signed in. */
   pass: () => string | null;
+  /**
+   * The pass comes from the page around this frame (the WebVerse app), and the store vouches for the frame only
+   * when it asks with that pass. Before there is a pass, an unvouched store asks the visitor to sign in instead of
+   * refusing; once there is one, editing still waits for the store to vouch.
+   */
+  passFromHost?: boolean;
   fetchImpl: typeof fetch;
   /** Draw a placement that was not drawn; redraw one at a new transform; take one away. */
   draw: (p: Placement) => void;
@@ -48,6 +63,14 @@ export interface PlacementEditor {
   ready(): Promise<void>;
   /** Whether editing is offered right now. */
   offered(): boolean;
+  /** Whether the store vouches for this description and this document together. Until it does, the pass goes nowhere. */
+  vouched(): boolean;
+  /**
+   * Whether a pass may be sought for this world at all, whatever the world's hints say: the store vouches for
+   * this document, or, under the WebVerse app, it lists the description to nobody yet and the visitor has no
+   * pass to ask it with. False until the vouching file has been read.
+   */
+  passMayBeSought(): boolean;
   /** Why it is not, when it is not. */
   reason(): 'hint-off' | 'no-edit' | 'sign-in' | 'not-vouched' | 'checking' | 'not-granted' | null;
   /** What the store's grants gave the visitor's current pass (`placement`, `palette`, …); none before an answer, or without grants. */
@@ -111,7 +134,9 @@ const NOT_GRANTED = 'The owner of this world hasn’t given you editing.';
 
 export function createPlacementEditor(o: PlacementEditorOptions): PlacementEditor {
   let snapshot = o.snapshot;
-  let vouched: boolean | null = null;
+  /** What the store's vouching file said; null until it has been read. */
+  let vouching: Vouching | null = null;
+  const isVouched = (): boolean => vouching === 'vouched';
 
   // Under `grants`, what this visitor may do, asked of the store once per
   // pass (client-hints profile, Who may write). A 401 is a sign-in again;
@@ -120,7 +145,7 @@ export function createPlacementEditor(o: PlacementEditorOptions): PlacementEdito
   let granted: { pass: string; answer: 'placement' | 'none' | 'sign-in'; scopes: string[] } | null = null;
   let asking: string | null = null;
   const ask = async (pass: string): Promise<void> => {
-    if (!grantsUrl || asking === pass) return;
+    if (!grantsUrl || asking === pass || !isVouched()) return;
     asking = pass;
     let answer: 'placement' | 'none' | 'sign-in' = 'none';
     let scopes: string[] = [];
@@ -145,29 +170,40 @@ export function createPlacementEditor(o: PlacementEditorOptions): PlacementEdito
 
   const ready = (async () => {
     if (!o.description.edit) {
-      vouched = false;
+      vouching = 'description-unlisted';
       return;
     }
-    try {
-      const r = await o.fetchImpl(`${o.description.writeOrigin}/.well-known/placement-writes.json`, { headers: { accept: 'application/json' } });
-      const j = r.ok ? ((await r.json()) as { descriptions?: unknown }) : {};
-      vouched = Array.isArray(j.descriptions) && j.descriptions.includes(o.descriptionUrl);
-    } catch {
-      vouched = false;
+    // Read within a time and a size: a store that never answers, or answers without end, vouches for nothing.
+    const r = await readJsonWithin(o.fetchImpl, `${o.description.writeOrigin}/.well-known/placement-writes.json`, { headers: { accept: 'application/json' } }, VOUCHING_WAIT_MS, VOUCHING_MAX_BYTES);
+    vouching = vouchingOf(r?.ok ? r.body : null, o.descriptionUrl, o.documentUrl);
+    // The store knows the description and not this document: either another world is naming it, or the store
+    // has not been brought up to date and lists no documents. Said by name, so that it is not a silent loss.
+    if (vouching === 'document-unlisted') {
+      o.warn?.('veml:placements:document-not-vouched', `${o.description.writeOrigin} lists ${o.descriptionUrl} but not for ${o.documentUrl}: editing is not offered`);
     }
     const pass = o.pass();
-    if (vouched && pass) await ask(pass);
+    // `ask` itself sends nothing unless the store vouches.
+    if (pass) await ask(pass);
   })();
+
+  /** What the store's vouching file rules out, apart from every hint: null when it rules out nothing, or is not read yet. */
+  const unvouched = (pass: string | null): 'sign-in' | 'not-vouched' | null => {
+    if (vouching === null || vouching === 'vouched') return null;
+    return vouching === 'description-unlisted' && o.passFromHost && !pass ? 'sign-in' : 'not-vouched';
+  };
 
   const reason = (): ReturnType<PlacementEditor['reason']> => {
     if (o.hint('placements.edit') === 'none') return 'hint-off';
     if (!o.description.edit) return 'no-edit';
-    if (vouched === false) return 'not-vouched';
     const pass = o.pass();
+    // Under the WebVerse app a store vouches only to a frame that asks with its pass, so a description it does
+    // not list yet is a sign-in. A description it lists for other documents is a refusal, pass or no pass.
+    const refused = unvouched(pass);
+    if (refused) return refused;
     if (!pass) return 'sign-in';
     if (grantsUrl) {
       if (granted?.pass !== pass) {
-        if (vouched) void ask(pass);
+        void ask(pass);
         return 'checking';
       }
       if (granted.answer === 'sign-in') return 'sign-in';
@@ -175,7 +211,7 @@ export function createPlacementEditor(o: PlacementEditorOptions): PlacementEdito
     }
     return null;
   };
-  const offered = (): boolean => reason() === null && vouched === true;
+  const offered = (): boolean => reason() === null && isVouched();
 
   const writeUrl = (id: string): string => `${o.description.entities}/${encodeURIComponent(id)}`;
   // After our own write the store's sequence is the ack's, and a store that
@@ -234,7 +270,8 @@ export function createPlacementEditor(o: PlacementEditorOptions): PlacementEdito
   };
 
   const send = async (method: 'PUT' | 'DELETE', url: string, precondition: Record<string, string>, body?: unknown): Promise<{ status: number; seq?: number }> => {
-    const pass = o.pass();
+    // Checked here as well as by every caller: a pass leaves only for a store that vouches for this world.
+    const pass = isVouched() ? o.pass() : null;
     if (!pass) return { status: 401 };
     try {
       const r = await o.fetchImpl(url, {
@@ -258,6 +295,8 @@ export function createPlacementEditor(o: PlacementEditorOptions): PlacementEdito
   return {
     ready: () => ready,
     offered,
+    vouched: isVouched,
+    passMayBeSought: () => vouching !== null && unvouched(o.pass()) !== 'not-vouched',
     scopes: () => (granted && granted.pass === o.pass() ? granted.scopes : []),
     reason,
     current: () => snapshot,

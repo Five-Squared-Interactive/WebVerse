@@ -131,3 +131,142 @@ describe("where Blender's windows open, from the build", () => {
     expect(readBlenderAddress(doc, 'https://app.example', 'frames.example')).toBe(AT);
   });
 });
+
+describe('the privacy policy and terms the menu links, from the build', () => {
+  const PRIVACY = 'https://legal.example/privacy.html';
+  const TERMS = 'https://legal.example/terms.html';
+  it('names none when WEBVERSE_PRIVACY and WEBVERSE_TERMS are unset or blank, so the menu links none', () => {
+    expect(metaOf(APP, 'webverse-privacy')).toBeNull();
+    expect(metaOf(APP, 'webverse-terms')).toBeNull();
+    const blank = withOuterSettings(APP, { WEBVERSE_PRIVACY: ' ', WEBVERSE_TERMS: '' });
+    expect(metaOf(blank, 'webverse-privacy')).toBeNull();
+    expect(metaOf(blank, 'webverse-terms')).toBeNull();
+  });
+  it('writes each address as its own meta, and the published page keeps its policy', () => {
+    const html = withOuterSettings(APP, { ...framedAt('frames.example'), WEBVERSE_PRIVACY: PRIVACY, WEBVERSE_TERMS: TERMS });
+    expect(metaOf(html, 'webverse-privacy')).toBe(PRIVACY);
+    expect(metaOf(html, 'webverse-terms')).toBe(TERMS);
+    expect(problems(html)).toEqual([]);
+  });
+  it('refuses anything but an https address, or http on this machine, with no name, password or fragment', () => {
+    for (const bad of ['http://legal.example/privacy.html', 'legal.example/privacy.html', 'https://u:p@legal.example/x', 'https://legal.example/x#y']) {
+      expect(() => withOuterSettings(APP, { WEBVERSE_PRIVACY: bad }), bad).toThrow(/WEBVERSE_PRIVACY/);
+      expect(() => withOuterSettings(APP, { WEBVERSE_TERMS: bad }), bad).toThrow(/WEBVERSE_TERMS/);
+    }
+  });
+});
+
+describe('which sign-in the page offers, from the build', () => {
+  const AT = 'https://signin.example/auth/who';
+  it('names none when WEBVERSE_SIGN_IN is unset or blank, so no Sign in is offered', () => {
+    expect(metaOf(APP, 'webverse-sign-in')).toBeNull();
+    expect(metaOf(withOuterSettings(APP, { WEBVERSE_SIGN_IN: ' ' }), 'webverse-sign-in')).toBeNull();
+  });
+  it('writes the address as the webverse-sign-in meta, and the published page keeps its policy', () => {
+    const html = withOuterSettings(APP, { ...framedAt('frames.example'), WEBVERSE_SIGN_IN: AT });
+    expect(metaOf(html, 'webverse-sign-in')).toBe(AT);
+    expect(problems(html)).toEqual([]);
+  });
+  it('refuses anything but an https address, or http on this machine, with no name, password or fragment', () => {
+    for (const bad of ['http://signin.example/auth/who', 'signin.example', 'https://u:p@signin.example/x', 'https://signin.example/x#y']) {
+      expect(() => withOuterSettings(APP, { WEBVERSE_SIGN_IN: bad }), bad).toThrow(/WEBVERSE_SIGN_IN/);
+    }
+  });
+});
+
+describe('where the page counts visits, from the build', () => {
+  const AT = 'https://counts.example/count';
+
+  it('names none when WEBVERSE_COUNT is unset or blank, so nothing is counted', () => {
+    expect(metaOf(APP, 'webverse-count')).toBeNull();
+    expect(metaOf(withOuterSettings(APP, { WEBVERSE_COUNT: '  ' }), 'webverse-count')).toBeNull();
+  });
+
+  it('writes the address as the webverse-count meta, and the published page keeps its policy', () => {
+    const html = withOuterSettings(APP, { ...framedAt('frames.example'), WEBVERSE_COUNT: AT });
+    expect(metaOf(html, 'webverse-count')).toBe(AT);
+    expect(problems(html)).toEqual([]);
+    expect(metaOf(withOuterSettings(APP, { WEBVERSE_COUNT: 'http://localhost:8787/count' }), 'webverse-count')).toBe('http://localhost:8787/count');
+  });
+
+  it('refuses anything but an https address, or http on this machine, with no name, password or fragment', () => {
+    for (const bad of ['http://counts.example/count', 'counts.example/count', 'https://u:p@counts.example/count', 'https://counts.example/count#x', 'https://counts.example/"x']) {
+      expect(() => withOuterSettings(APP, { WEBVERSE_COUNT: bad }), bad).toThrow(/WEBVERSE_COUNT/);
+    }
+  });
+
+  it('is an address the page itself accepts', async () => {
+    const { countAddress } = await import('../../src/outer/visitCount');
+    const html = withOuterSettings(APP, { WEBVERSE_COUNT: AT });
+    const doc = { querySelector: (q: string) => (q.includes('webverse-count') ? { getAttribute: () => metaOf(html, 'webverse-count') } : null) };
+    expect(countAddress(doc)).toBe(AT);
+  });
+});
+
+describe('WEBVERSE_WORLDS_FEED: where the Worlds panel reads its list of worlds (#1090)', () => {
+  const FEED = 'https://worlds.example/worlds.json';
+
+  it("names none when unset or blank, so the panel lists only the page's own worlds", () => {
+    expect(metaOf(APP, 'webverse-worlds-feed')).toBeNull();
+    expect(metaOf(withOuterSettings(APP, { WEBVERSE_WORLDS_FEED: ' ' }), 'webverse-worlds-feed')).toBeNull();
+  });
+
+  it('writes the address as the webverse-worlds-feed meta, and the published page keeps its policy', () => {
+    const html = withOuterSettings(APP, { ...framedAt('frames.example'), WEBVERSE_WORLDS_FEED: FEED });
+    expect(metaOf(html, 'webverse-worlds-feed')).toBe(FEED);
+    expect(problems(html)).toEqual([]);
+  });
+
+  it('refuses anything but an https address, or http on this machine', () => {
+    for (const bad of ['http://worlds.example/worlds.json', 'worlds.example/worlds.json', 'https://worlds.example/w.json#x']) {
+      expect(() => withOuterSettings(APP, { WEBVERSE_WORLDS_FEED: bad }), bad).toThrow(/WEBVERSE_WORLDS_FEED/);
+    }
+  });
+
+  it('is an address the page itself reads its list from', async () => {
+    const { worldsFeedAddress } = await import('../../src/outer/worldsPanel');
+    const html = withOuterSettings(APP, { WEBVERSE_WORLDS_FEED: FEED });
+    const doc = { querySelector: (q: string) => (q.includes('webverse-worlds-feed') ? { getAttribute: () => metaOf(html, 'webverse-worlds-feed') } : null) } as unknown as Document;
+    expect(worldsFeedAddress(doc,{ protocol: 'https:', port: '', href: 'https://webverse.example/app.html' })).toBe(FEED);
+  });
+});
+
+describe('WEBVERSE_SERVICES: the service files a build names', () => {
+  const A = 'https://worlds.harbor.example/.well-known/webverse-service.json';
+  const B = 'https://other.example/service.json';
+
+  it('names none when unset or blank, and the page is as it is written', () => {
+    expect(metaOf(APP, 'webverse-services')).toBeNull();
+    expect(withOuterSettings(APP, { WEBVERSE_SERVICES: ' ' })).toBe(APP);
+    expect(withOuterSettings(APP, { WEBVERSE_SERVICES: ' , ' })).toBe(APP);
+  });
+
+  it('writes the addresses as one webverse-services meta, apart by commas, and the page keeps its policy as narrow as it was', () => {
+    const html = withOuterSettings(APP, { ...framedAt('frames.example'), WEBVERSE_SERVICES: ` ${A} ,${B}` });
+    expect(metaOf(html, 'webverse-services')).toBe(`${A},${B}`);
+    expect(problems(html)).toEqual([]);
+    const csp = (page: string): string => /http-equiv="Content-Security-Policy"\s+content="([^"]*)"/.exec(page)?.[1] ?? '';
+    expect(csp(html)).toBe(csp(withOuterSettings(APP, framedAt('frames.example'))));
+  });
+
+  it('refuses anything but https addresses, the same one twice, or more than four', () => {
+    const bad = [
+      'http://worlds.harbor.example/s.json',
+      'http://localhost:8080/s.json',
+      'worlds.harbor.example/s.json',
+      'https://me:pw@worlds.harbor.example/s.json',
+      `${A}#x`,
+      'https://worlds.harbor.example/s.json?a="b"',
+      'javascript:alert(1)',
+      `${A},${A}`,
+      Array.from({ length: 5 }, (_, i) => `https://s${i}.example/s.json`).join(','),
+    ];
+    for (const each of bad) expect(() => withOuterSettings(APP, { WEBVERSE_SERVICES: each }), each).toThrow(/WEBVERSE_SERVICES/);
+  });
+
+  it('is read back by the page as the same addresses', async () => {
+    const { namedServiceFiles, SERVICES_META } = await import('../../src/outer/serviceFile');
+    expect(SERVICES_META).toBe('webverse-services');
+    expect(namedServiceFiles(metaOf(withOuterSettings(APP, { WEBVERSE_SERVICES: `${A},${B}` }), SERVICES_META))).toEqual([A, B]);
+  });
+});

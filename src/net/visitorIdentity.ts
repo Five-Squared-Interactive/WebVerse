@@ -14,6 +14,18 @@
 
 /** Where the name is kept, in the browser's own storage. */
 export const VISITOR_NAME_KEY = 'webverse.visitorName';
+/** Where the avatar the visitor wears is kept, beside the name. */
+export const VISITOR_AVATAR_KEY = 'webverse.visitorAvatar';
+
+/** The avatar kept for this visitor: an https address of at most 2048 characters, the room's own rule; else none. */
+export function visitorAvatar(store: Pick<NameStore, 'getItem'> | undefined): string | undefined {
+  try {
+    const v = store?.getItem(VISITOR_AVATAR_KEY) ?? '';
+    return v.length <= 2048 && new URL(v).protocol === 'https:' ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const ANIMALS = [
   'Otter', 'Heron', 'Badger', 'Lynx', 'Falcon', 'Walrus', 'Panda', 'Koala', 'Gecko', 'Moose',

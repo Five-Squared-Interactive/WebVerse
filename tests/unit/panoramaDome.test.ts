@@ -13,6 +13,9 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { StandardMaterial } from '../../src/engine/shaderImports';
 
 const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
@@ -32,6 +35,49 @@ describe('the panorama dome', () => {
     expect(mesh.infiniteDistance).toBe(true);
     expect(radius).toBeGreaterThan(2_000);
     expect(radius).toBeLessThan(camera.maxZ);
+    handle.dispose();
+    engine.dispose();
+  });
+
+  it('writes no depth, so what a world draws farther off than the dome stands is still in front of the sky', async () => {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    const camera = new FreeCamera('eye', new Vector3(0, 2, 0), scene);
+    scene.activeCamera = camera;
+    const { createPanoramaDome } = await import('../../src/scene/environment/photoDomeChunk');
+    const handle = await createPanoramaDome(PIXEL, scene);
+    // The world then asks to be drawn out to 50 km, and has a planet 40 km off: ten times the dome's own radius.
+    camera.maxZ = 50_000;
+    scene.render();
+    const mesh = scene.getMeshByName('panoramaDome_mesh')!;
+    mesh.computeWorldMatrix(true);
+    const e = mesh.getBoundingInfo().boundingBox.extendSizeWorld;
+    expect(Math.max(e.x, e.y, e.z)).toBeLessThan(40_000);
+    // A dome that wrote its depth would hide everything past its own radius.
+    expect(mesh.material!.disableDepthWrite).toBe(true);
+    handle.dispose();
+    engine.dispose();
+  });
+
+  it('is drawn before solid things, even ones made before it, and is itself solid: never among the cut-outs, which are drawn after', async () => {
+    const engine = new NullEngine();
+    const scene = new Scene(engine);
+    const camera = new FreeCamera('eye', new Vector3(0, 2, -10), scene);
+    camera.setTarget(Vector3.Zero());
+    scene.activeCamera = camera;
+    // A world's wall, made first: its material is older than the dome's, and solid things are otherwise drawn
+    // oldest material first.
+    const wall = CreateBox('wall', { size: 2 }, scene);
+    wall.material = new StandardMaterial('wall', scene);
+    const { createPanoramaDome } = await import('../../src/scene/environment/photoDomeChunk');
+    const handle = await createPanoramaDome(PIXEL, scene);
+    const sky = scene.getMeshByName('panoramaDome_mesh')!;
+    const drawn: string[] = [];
+    for (const m of [sky, wall]) (m as Mesh).onBeforeRenderObservable.add(() => void drawn.push(m.name));
+    scene.render();
+    expect(drawn).toEqual(['panoramaDome_mesh', 'wall']);
+    expect(sky.material!.needAlphaTestingForMesh(sky)).toBe(false);
+    expect(sky.material!.needAlphaBlendingForMesh(sky)).toBe(false);
     handle.dispose();
     engine.dispose();
   });

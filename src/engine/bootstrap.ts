@@ -29,7 +29,7 @@ import './shaderImports';
 import { loadWebGPUShaders } from './shaderImports';
 import type { AbstractEngine } from '@babylonjs/core/Engines/abstractEngine';
 import { Engine } from '@babylonjs/core/Engines/engine';
-import { engineBootLogLine, webgpuEngineOptions, type EngineKind } from './engineChoice';
+import { engineBootLogLine, webgl2EngineOptions, webgpuEngineOptions, type EngineKind } from './engineChoice';
 import { log } from '../logging/runtimeLog';
 import {
   LOW_LIMITS_OVERRIDE,
@@ -37,6 +37,7 @@ import {
   type DeviceLimitValues,
   type ResolvedDeviceCaps,
 } from './deviceCaps';
+import { focusWhenActive } from '../input/focusWhenActive';
 
 export interface CreateEngineOptions {
   /**
@@ -92,7 +93,8 @@ interface NavigatorGPULike {
 function replaceWithFreshCanvas(canvas: HTMLCanvasElement): HTMLCanvasElement {
   const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
   canvas.replaceWith(fresh);
-  fresh.focus(); // keep the keyboard-focus invariant from index.html/main.ts
+  const view = fresh.ownerDocument?.defaultView;
+  if (view) focusWhenActive(fresh, view); // keep the keyboard-focus invariant from index.html/main.ts
   return fresh;
 }
 
@@ -160,7 +162,7 @@ export async function createEngine(
     }
   }
 
-  const engine = new Engine(canvas, true);
+  const engine = new Engine(canvas, true, webgl2EngineOptions());
   if (engine.webGLVersion < 2) {
     // Babylon silently downgrades to WebGL1; that is below the supported floor and
     // the shaders in the main bundle assume GLSL 3.0 — fail loudly, don't lie.

@@ -34,7 +34,7 @@
 import type { NavigationController } from '../navigation/navigationController';
 import type { WorldLifecycleEvent } from '../scene/worldSession';
 import { MAX_ADDRESS_LENGTH, frameMessage, isPlace, type FailureReason, type FrameMessage } from './frameMessages';
-import { reportFileDrags, reportWalking, type WalkingDocument } from './frameWalking';
+import { reportFileDrags, reportPresses, reportWalking, type WalkingDocument } from './frameWalking';
 import { frameSource, sourceOf, sourceRule } from './frameSource';
 import { isImmersiveVrSupported } from '../xr/xrSupport';
 import { isWebPageFailure } from '../veml/webPage';
@@ -87,6 +87,10 @@ export interface WorldFrame {
    * frame does what its own button does.
    */
   onBar(action: 'back' | 'forward' | 'reload' | 'home'): void;
+  /** Tell the page around the frame that the visitor entered VR. */
+  onVr(): void;
+  /** The visitor asked to edit the world: the page asks the world's host for an edit pass (net/editPass.ts). */
+  onEdit(): void;
 }
 
 /**
@@ -95,7 +99,17 @@ export interface WorldFrame {
  * other, on the same source too, is asked of the page around it, which makes
  * a fresh StraightFour for it. On its own, the frame's own source is its own.
  */
-export function startWorldFrame(win: FrameWindow, vrSupported: () => Promise<boolean> = () => isImmersiveVrSupported(), folder?: string): WorldFrame {
+/**
+ * `worldPointer`: whether the world entered has taken the pointer (client-hints `controls.pointer`), told with each
+ * place entered so the page around the frame does not say to click to look around. Such a world never has the
+ * visitor walking, so a press on its view is told as walking is.
+ */
+export function startWorldFrame(
+  win: FrameWindow,
+  vrSupported: () => Promise<boolean> = () => isImmersiveVrSupported(),
+  folder?: string,
+  worldPointer: () => boolean = () => false,
+): WorldFrame {
   // The one source this frame document is for, read once. Its own address is no source: it serves the client.
   const named = frameSource(win.location.href);
   const own = named === win.location.origin ? null : named;
@@ -126,7 +140,8 @@ export function startWorldFrame(win: FrameWindow, vrSupported: () => Promise<boo
     const url = full(address);
     if (url === null) return;
     if (reason) tell({ type: 'status', state, url, reason });
-    else tell(state === 'entered' && vr ? { type: 'status', state, url, vr: true } : { type: 'status', state, url });
+    else if (state !== 'entered') tell({ type: 'status', state, url });
+    else tell({ type: 'status', state, url, ...(vr ? { vr: true as const } : {}), ...(worldPointer() ? { pointer: 'world' as const } : {}) });
   };
   void vrSupported().then(
     (yes) => {
@@ -147,6 +162,10 @@ export function startWorldFrame(win: FrameWindow, vrSupported: () => Promise<boo
       marked.documentElement?.toggleAttribute('data-webverse-walking', on);
       tell({ type: 'walking', on });
     });
+    // A world that moves its own view leaves the pointer free, so the visitor is never walking in it and the
+    // page around the frame would keep its controls over the view for the whole visit. Their press on the view
+    // is told in the same word. This page keeps its own controls: the pointer is free to press them.
+    reportPresses(win.document, worldPointer, (on) => tell({ type: 'walking', on }));
     // A file dragged over the world: the page around it puts a place to drop it over the frame.
     reportFileDrags(win.document, () => tell({ type: 'dragging' }));
   }
@@ -193,6 +212,14 @@ export function startWorldFrame(win: FrameWindow, vrSupported: () => Promise<boo
 
     onBar(action) {
       tell({ type: 'bar', action });
+    },
+
+    onVr() {
+      tell({ type: 'vr' });
+    },
+
+    onEdit() {
+      tell({ type: 'edit' });
     },
   };
 }

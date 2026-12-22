@@ -13,7 +13,7 @@ import { blendWindowMode } from './blendHandback';
 import { IMPORT_MODEL_EXTS, type ImportFile } from './importFiles';
 import { fetchImportLink, isListing, isLoopback, LinkUnreachable, LOOPBACK_HINT, nameFromUrl, readImportLink, withoutImportParam } from './importLink';
 import type { ImportDeps } from './importMode';
-import { convertInBrowser, isImportFrame, mountImportFrame, stageInBrowser, type ImportHostPort } from './importFrame';
+import { convertInBrowser, isImportFrame, mountImportFrame, stageInBrowser, visitorPose, type ImportHostPort } from './importFrame';
 import type { MemoryStage } from './memoryStage';
 import { isHandBack, isIsolationRequest, plainUrl } from './isolation';
 import { createWorldRules, pageOriginOf } from '../net/worldRequests';
@@ -37,11 +37,19 @@ export function mountImportEntry(doc: Document, deps: ImportDeps, hosted?: { sta
       void import('./blendWindow').then((mod) => mod.mountBlendWindow(doc, deps)).catch(() => undefined);
       return () => undefined;
     }
+    // Where the visitor stands, for Start here and for keeping them there when the world is made again.
+    // And what they see from there, for the picture a place gets with its link; the engine's capture loads when asked.
+    const scene = deps.scene;
+    const withPose = {
+      ...deps,
+      pose: visitorPose(own),
+      ...(scene ? { picture: () => import('./viewPicture').then((m) => m.viewPicture(scene() as Parameters<typeof m.viewPicture>[0])) } : {}),
+    };
     if (hosted) {
       const inMemory = async (files: ReadonlyArray<{ path: string; bytes: Uint8Array }>): Promise<string> => hosted.stage.stage(files);
-      return mountImportFrame(own, deps, inMemory, convertInBrowser(doc, { ...deps, stage: inMemory }), undefined, hosted.port);
+      return mountImportFrame(own, withPose, inMemory, convertInBrowser(doc, { ...deps, stage: inMemory }), undefined, hosted.port);
     }
-    return mountImportFrame(own, deps, stageInBrowser(own), convertInBrowser(doc, deps));
+    return mountImportFrame(own, withPose, stageInBrowser(own), convertInBrowser(doc, deps));
   }
   let disposed = false;
   const open = async (list: FileList | File[]): Promise<void> => {

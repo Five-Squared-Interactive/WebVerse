@@ -58,7 +58,6 @@ import {
   notePending,
   readPending,
   readReturn,
-  submitHandover,
   withoutReturn,
   type Handover,
   type HandoverWorld,
@@ -68,6 +67,8 @@ import {
 import {
   FRAME_ALLOW,
   FRAME_PAGE,
+  frameAllowFor,
+  landsInSameSpace,
   frameWith,
   qualityWord,
   type FrameWord,
@@ -97,18 +98,25 @@ import {
   type WorldPlace,
 } from './outerCore';
 import { LOBBY_META, WORLDS_LIST_ID, matchWorlds, readLobby, readSampleWorlds, type SampleWorld } from './lobby';
+import { keepYourWorlds, mergeWorlds, readFeed, readRecentWorlds, readYourWorlds, rememberVisit, worldsFeedAddress } from './worldsPanel';
 import { bindStraightFour, makeSecret, type BoundStraightFour, type HostedStart, type StraightFourWindow } from '../host/hostPort';
 import { HANDSHAKE_PARAM } from '../host/portHost';
-import { fetchStartDocument, folderOf, inFolder } from '../host/startDocument';
+import { fetchStartDocument, folderOf, inFolder, type HandedDocument } from '../host/startDocument';
+import { withWorldPass } from '../net/worldPass';
+import { editFlowText, hostSignInAddress } from '../net/editPass';
 import { createHostAreas, HOST_KEY_PREFIX } from './hostAreas';
-import { migrateOldValues } from './oldValuesHost';
+import type { PlaceSection } from './placeSection';
+import type { Addons } from './serviceAddons';
 import { IMPORT_PAGE, importPlace, mayOpenWindow, type ImportPlace } from './outerImport';
 import { mayAddServices, mayHandTo, namedByPolicy, readHandoffServices, readPagePolicy, type HandoffService } from './outerPolicy';
 import { MAX_ADDED, readPastedService, readStoredServices, storedServices, type AddedService } from './addedServices';
 import { narrowFormAction } from './narrowPolicy';
-import { ADDED_NOTE_KEY, browserStorage, createOuterStore, hostStorage, tabNotes, type Look, type OuterStorage } from './outerStore';
+import { ADDED_NOTE_KEY, browserStorage, createOuterStore, EDIT_FLOW_KEY, hostStorage, tabNotes, type Look, type OuterStorage } from './outerStore';
 import { STRINGS } from './outerStrings';
 import { named as worldNamed, type XmlTools } from './worldTitle';
+import { isSignedIn, signInAddress, signInHref, signOut, type OwnWorld } from './visitorSignIn';
+import { countAddress, countSwitch, createVisitCounter, deferredCounter, deviceOf, linkTag, referrerHost, sendCount, type IsPublic, type VisitCounter } from './visitCount';
+import { VISITOR_NAME_KEY } from '../net/visitorIdentity';
 
 export interface OuterPage {
   /** Open the world at `input`, as typing it in the bar does. */
@@ -152,9 +160,25 @@ export interface HandoffDeps {
   go(address: string): void;
   /** Submits the form. The tab leaves here. */
   submit(handover: Handover): void;
+  /** How long Get a link waits for the frame's picture of the place before going without one, in ms. Default four seconds. */
+  pictureWaitMs?: number;
 }
 
 export interface OuterPageOptions {
+  /**
+   * A world pass taken from the page's address before the page started, or kept by the tab (net/worldPass.ts): the
+   * world it is for, the pass, and when it came. Sent only with that world's own files and room ticket, by this page
+   * and its frame, and renewed while the world is open (net/passKeeping.ts).
+   */
+  worldPass?: { worldUrl: string; pass: string; at?: number; renew?: string | undefined };
+  /** Takes the tab to `address` in place of this page: to a world's host for a pass. Default: `location.replace`. */
+  leave?: (address: string) => void;
+  /** An edit pass the world's host gave for the world it names (net/editPass.ts): handed to its frame alone. */
+  editPass?: { worldUrl: string; pass: string };
+  /** The world's host said the visitor may not edit the world they asked to: the page says so. */
+  editRefused?: boolean;
+  /** The visitor's own worlds, from the sign-in just made (visitorSignIn.ts): kept among the tab's notes. */
+  yourWorlds?: readonly OwnWorld[];
   /** Whether the browser saw the visitor act just now; undefined where it cannot say. Default: `navigator.userActivation`. */
   activation?: () => boolean | undefined;
   /** The clock the message limit runs on, in ms. */
@@ -175,6 +199,8 @@ export interface OuterPageOptions {
   revealMs?: number;
   /** Loads the page again, at the address it has. Default: the browser's. */
   reload?: () => void;
+  /** Counts the worlds opened (visitCount.ts). Default: one that counts only when the page's markup names where counts go. */
+  count?: VisitCounter;
 }
 
 /** The page's state, on `<body data-outer-state>`: no world, a frame at some step of a load, a world from a file, or a frame closed for flooding. */
@@ -186,9 +212,12 @@ const WORLD_FRAME_START_MS = 20_000;
 /** A service Get a link may use: one the page was built with, or one the visitor added. */
 type Choice = HandoffService & { added: boolean };
 
-/** `entered`: the place is there to walk in. `walked`: the visitor has clicked into this frame at least once. */
+/**
+ * `entered`: the place is there to walk in. `walked`: the visitor has clicked into this frame at least once.
+ * `worldPointer`: the place entered has taken the pointer, so there is no looking around to click for.
+ */
 type Shown =
-  | { kind: 'world'; place: WorldPlace; opened: string; entered: boolean; walked: boolean; frame: HTMLIFrameElement; channel: FrameChannel; bound: BoundStraightFour; folder: string }
+  | { kind: 'world'; place: WorldPlace; opened: string; entered: boolean; walked: boolean; worldPointer?: boolean; frame: HTMLIFrameElement; channel: FrameChannel; bound: BoundStraightFour; folder: string }
   | {
       kind: 'file';
       entered: boolean;
@@ -229,6 +258,7 @@ const ICONS = {
   worlds: 'M4 4 H10 V10 H4Z M14 4 H20 V10 H14Z M4 14 H10 V20 H4Z M14 14 H20 V20 H14Z',
   menu: 'M4 7 H20 M4 12 H20 M4 17 H20',
   close: 'M6 6 L18 18 M18 6 L6 18',
+  person: 'M12 12 A4 4 0 1 0 12 4 A4 4 0 1 0 12 12 M4.5 20 A7.5 6 0 0 1 19.5 20',
   // The sliders the client's own round button shows.
   settings: 'M4 7 H13 M17 7 H20 M4 12 H7 M11 12 H20 M4 17 H15 M19 17 H20 M13 7 A2 2 0 1 0 17 7 A2 2 0 1 0 13 7 M7 12 A2 2 0 1 0 11 12 A2 2 0 1 0 7 12 M15 17 A2 2 0 1 0 19 17 A2 2 0 1 0 15 17',
 } as const;
@@ -240,6 +270,37 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   const now = options.now ?? (() => performance.now());
   const touchRestMs = options.touchRestMs ?? 2500;
   const revealMs = options.revealMs ?? 3000;
+  // Which worlds are opened, from where and on what, and whether the visitor stays: counted only when the page's
+  // markup names where counts go, and only after a world is in (visitCount.ts).
+  const tag = linkTag(win.location.href);
+  // A browser its owner switched off with count=off is not counted until count=on, and one that sends Global Privacy
+  // Control or Do Not Track is not counted at all (visitCount.ts).
+  const notCounted = countSwitch(win.location.href, browserStorage(win), win.navigator);
+  const countsTo = notCounted ? null : countAddress(doc);
+  const makeCounter = (isPublic: IsPublic): VisitCounter =>
+    createVisitCounter({
+      endpoint: countsTo,
+      isPublic,
+      device: deviceOf({
+        userAgent: win.navigator?.userAgent ?? '',
+        coarse: win.matchMedia?.('(pointer: coarse)').matches ?? false,
+        shortSide: Math.min(win.screen?.width ?? 0, win.screen?.height ?? 0),
+      }),
+      ...(tag !== undefined ? { from: tag } : {}),
+      referrer: referrerHost(doc.referrer ?? '', isPublic),
+      send: sendCount((input, init) => win.fetch(input, init)),
+      setTimeout: (fn, ms) => win.setTimeout(fn, ms),
+      clearTimeout: (handle) => win.clearTimeout(handle as number),
+      hidden: () => doc.visibilityState === 'hidden',
+    });
+  // The rules a host is judged by carry the list of top-level domains: loaded once a world is in, never before it,
+  // and never on a page that counts nothing.
+  const counter =
+    options.count ??
+    (countsTo === null ? makeCounter(() => false) : deferredCounter(() => import('./publicHost').then((m) => makeCounter(m.isPublicHost))));
+  const onVisibility = (): void => {
+    if (doc.visibilityState === 'hidden') counter.hidden();
+  };
   // How looking works, and some of the page's words, depend on what the visitor holds: a mouse or their thumbs.
   // A device can switch, a tablet folded to a laptop or a mouse plugged in, and the words follow it (applyTouch).
   const coarse = options.touch === undefined ? win.matchMedia?.('(pointer: coarse)') : undefined;
@@ -250,7 +311,11 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       ? { from: STRINGS.fromPhone, file: STRINGS.fileOnPhone, onlyYou: STRINGS.onlyYouPhone }
       : { from: STRINGS.fromComputer, file: STRINGS.fileOnComputer, onlyYou: STRINGS.onlyYou };
   let words = wordsFor(touch);
+  // The hand-over's chunk, which also carries the menu's late parts (menuParts.ts).
   const handoffChunk = () => import('./handoffChunk');
+  const passChunk = () => import('../net/passKeeping');
+  /** Stops holding the open world's pass (net/passKeeping.ts): when its frame closes, and on Forget. */
+  let stopHolding = (): void => {};
   const hand: HandoffDeps = options.handoff ?? {
     notes: tabNotes(win),
     random: (into) => {
@@ -261,7 +326,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     take: () => handoffChunk().then((mod) => mod.takeFromService(win)),
     forget: () => handoffChunk().then((mod) => mod.forgetKept(win)),
     go: (address) => win.location.assign(address),
-    submit: (handover) => submitHandover(win as unknown as { document: Document; File: typeof File; DataTransfer: typeof DataTransfer }, handover),
+    submit: (handover) => void handoffChunk().then((mod) => mod.submitHandover(win as unknown as { document: Document; File: typeof File; DataTransfer: typeof DataTransfer }, handover)),
   };
   // The services this page was built with: the ones its host page names, and only those this page could send a
   // form to, and only if it can note that it left. With none, the card for a visitor's file offers the folder alone.
@@ -342,6 +407,24 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   const page = () => ({ protocol: win.location.protocol, port: win.location.port, href: win.location.href });
   const lobby = frames === null ? null : readLobby(doc.querySelector(`meta[name="${LOBBY_META}"]`)?.getAttribute('content'), page(), frames);
   const samples = frames === null ? [] : readSampleWorlds(doc.getElementById(WORLDS_LIST_ID)?.textContent, page(), frames);
+  // The worlds a feed the deployment names offers ahead of the page's own (worldsPanel.ts), read the first time the
+  // panel opens, so nothing is asked for on the way into a world.
+  const feedAt = frames === null ? null : worldsFeedAddress(doc, page());
+  let feedWorlds: SampleWorld[] = [];
+  let feedAsked = false;
+  const worldsOffered = (): SampleWorld[] => mergeWorlds(feedWorlds, samples);
+  // The services the build names (serviceFile.ts). What they add is fetched once a world is in, or the menu or the
+  // Worlds panel is opened (`start`), and is told from then on which world is open.
+  const servicesAt = doc.querySelector('meta[name="webverse-services"]')?.getAttribute('content');
+  let addons: Promise<Addons> | undefined;
+  const svc = (start?: boolean): void => {
+    if (servicesAt && (start || addons))
+      void (addons ??= import('./serviceAddons').then((m) => m.mountAddons(win, frames, hostAreas, signInAt, () => listedWords, drawWorlds, onListClick, oldFeed))).then((a) =>
+        a.show(current?.kind === 'world' ? current.opened : null),
+      );
+  };
+  // The worlds visited in this browser, kept in its storage only.
+  const visits = options.storage === undefined ? browserStorage(win) : options.storage;
 
   // --- markup ---------------------------------------------------------------
 
@@ -425,12 +508,22 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
 
   const about = panelOf('outer-about', STRINGS.about);
   el('p', '', about, STRINGS.aboutLine);
+  el('p', '', about, STRINGS.version);
   const aboutClose = button('outer-about-close', about, STRINGS.closePanel);
   aboutClose.className = 'outer-quiet';
 
   const lobbyPanel = panelOf('outer-lobby', STRINGS.lobbyHeading);
   const list = el('ul', 'outer-lobby-list', lobbyPanel);
   const lobbyLine = el('p', 'outer-lobby-line', lobbyPanel);
+  // The visitor's own places, from their sign-in (worldsPanel.ts), kept for the tab in the page's own storage.
+  const ownHeading = el('h3', 'outer-own-heading', lobbyPanel, STRINGS.yourPlaces);
+  const ownList = el('ul', 'outer-own-list', lobbyPanel);
+  ownList.className = 'outer-lobby-list';
+  const tabKeeping = tabNotes(win);
+  if (options.yourWorlds) keepYourWorlds(tabKeeping, options.yourWorlds);
+  const recentHeading = el('h3', 'outer-recent-heading', lobbyPanel, STRINGS.recentlyVisited);
+  const recentList = el('ul', 'outer-recent-list', lobbyPanel);
+  recentList.className = 'outer-lobby-list';
 
   // The same words with a mouse and on a phone: the dashed area holds the line, "Drop a File Here or Select", and
   // Select opens the file picker and is the panel's one button.
@@ -451,6 +544,27 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
 
   const menuPanel = panelOf('outer-menu-panel', '');
   menuPanel.setAttribute('aria-label', STRINGS.menu);
+  // Sign in, to wear your own name and avatar in worlds, when the build names a sign-in (visitorSignIn.ts). First in
+  // the menu, so a short window shows it without scrolling; once signed in, the name it shows the visitor by.
+  const signInAt = signInAddress(doc);
+  // The one host an edit pass is ever asked of: the one this page signs in at (net/editPass.ts).
+  const editIssuer = signInAt === null ? null : new URL(signInAt).origin;
+  if (signInAt !== null) {
+    const account = el('div', 'outer-account', menuPanel);
+    const signedInName = (): string => (hostAreas.snapshot(true, 'visitor')[VISITOR_NAME_KEY] ?? '').trim();
+    const who = el('p', 'outer-signed-in-as', account, isSignedIn(hostAreas) && signedInName() ? STRINGS.signedInAs(signedInName()) : '');
+    who.hidden = who.textContent === '';
+    const signing = button('outer-sign-in', account, isSignedIn(hostAreas) ? STRINGS.signOut : STRINGS.signIn, ICONS.person);
+    signing.className = 'outer-row';
+    signing.addEventListener('click', () => {
+      if (!isSignedIn(hostAreas)) return win.location.assign(signInHref(signInAt, win.location.href));
+      signOut(hostAreas);
+      svc();
+      signing.querySelector('span')!.textContent = STRINGS.signIn;
+      who.textContent = '';
+      who.hidden = true;
+    });
+  }
   const lookRow = el('div', 'outer-look', menuPanel);
   lookRow.className = 'outer-row';
   // Every row of the menu has its picture before its words, in the bar's own style.
@@ -474,7 +588,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   const menuForward = button('outer-menu-forward', menuPanel, STRINGS.forward, ICONS.forward);
   const menuReload = button('outer-menu-reload', menuPanel, STRINGS.reload, ICONS.reload);
   const menuFullScreen = button('outer-menu-fullscreen', menuPanel, STRINGS.fullScreen, ICONS.fullScreen);
-  // And on a window too narrow even for them, From your computer and Worlds (outer.css).
+  // Opening your own model is offered at every width; on a window too narrow for the bar, Worlds too (outer.css).
   const menuFile = button('outer-menu-file', menuPanel, words.from, ICONS.computer);
   const menuWorlds = button('outer-menu-worlds', menuPanel, STRINGS.worlds, ICONS.worlds);
   // Where Get a link puts a place: every service the page has, each by its name over its site. One is a line.
@@ -504,9 +618,9 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   const how = button('outer-how', menuPanel, STRINGS.howToMove, ICONS.move);
   const aboutOpen = button('outer-about-open', menuPanel, STRINGS.about, ICONS.about);
   const forget = button('outer-forget', menuPanel, STRINGS.forget, ICONS.forget);
-  for (const row of [menuSettings, copyPlace, how, aboutOpen, forget]) row.className = 'outer-row';
+  for (const row of [menuFile, menuSettings, copyPlace, how, aboutOpen, forget]) row.className = 'outer-row';
   for (const row of [menuForward, menuReload, menuFullScreen]) row.className = 'outer-row outer-phone-only';
-  for (const row of [menuFile, menuWorlds]) row.className = 'outer-row outer-narrow-only';
+  menuWorlds.className = 'outer-row outer-narrow-only';
 
   const card = panelOf('outer-card', ' ');
   const cardHeading = doc.getElementById('outer-card-heading') as HTMLElement;
@@ -514,6 +628,8 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   const cardNote = el('p', 'outer-card-note', card);
   cardNote.setAttribute('role', 'status');
   cardNote.hidden = true;
+  // Where the "Make it a place" section goes, above getting a link and the folder (placeSection.ts).
+  const makeBox = el('div', 'outer-make-box', card);
   // Getting a link, in the order a visitor needs it: the question, what the button does, the name the world
   // goes under, who may come in, and only then the button.
   const share = el('div', 'outer-card-share', card);
@@ -710,6 +826,8 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   let startWait: number | undefined;
   /** The world frames that have spoken. */
   const heard = new WeakSet<HTMLIFrameElement>();
+  /** The frame the page last said had not started, while that is still what the page says. */
+  let saidNotStarted: HTMLIFrameElement | undefined;
   let openPanel: PanelName | null = null;
   let returnTo: WorldPlace | null = null;
   let noticeRuns: Array<() => void> = [];
@@ -754,6 +872,8 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   let cardFor: 'file' | 'posted' | null = null;
   /** The file's own name, for the card of a visitor's file. */
   let cardName = '';
+  /** The card's "Make it a place" section for the file on show, once its chunk is in. */
+  let placeCard: PlaceSection | null = null;
 
   const panels: Record<PanelName, { panel: HTMLElement; button: HTMLButtonElement }> = {
     lobby: { panel: lobbyPanel, button: worldsButton },
@@ -799,9 +919,10 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
 
   /**
    * The bar is put away in one case only: the frame says the visitor is
-   * walking, which a browser lets it say truthfully only once they have
-   * clicked the world. A world could draw a bar of its own where this one
-   * was, so this one is never away while the pointer is free to click it.
+   * walking, which it says only once they have pressed in the world. A
+   * world could draw a bar of its own where this one was, so the button
+   * that brings this one back is always left in its place: in a world
+   * that moves its own view the pointer stays free while the bar is away.
    */
   const showBar = (shown: boolean): void => {
     bar.hidden = !shown;
@@ -839,6 +960,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       walked: current?.walked ?? false,
       touch,
       busy: openPanel !== null || asked !== null || !welcome.hidden || !comeBack.hidden || !about.hidden,
+      worldPointer: current?.kind === 'world' && current.worldPointer === true,
     });
   };
   /** The visitor's pointer changed, between a mouse and a thumb: the words that depend on it, and the cue, follow. */
@@ -861,6 +983,10 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   coarse?.addEventListener?.('change', () => applyTouch(coarse.matches));
   /** Open one panel, or none. A panel is over the world, and the bar is there while one is open. */
   const setPanel = (name: PanelName | null): void => {
+    if (name === 'menu') {
+      void handoffChunk().then((m) => m.drawPolicyLinks(doc));
+      svc(true);
+    }
     openPanel = name;
     for (const [key, { panel, button: opener }] of Object.entries(panels)) {
       panel.hidden = key !== name;
@@ -890,8 +1016,42 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   };
 
   /** Fill the panel with `worlds`; `words` is what the visitor typed to get them, if they typed. */
+  let listedWords = '';
   const listWorlds = (worlds: readonly SampleWorld[], words = ''): void => {
-    list.textContent = '';
+    listedWords = words;
+    drawWorlds(list, worlds);
+    // The visitor's own places, then recently visited, under the list, while nothing is being looked for.
+    const own = words === '' ? readYourWorlds(tabKeeping) : [];
+    drawWorlds(ownList, own.map((o) => o.world));
+    // A restricted place opens by its own link, which brings it back here with a pass for it.
+    own.forEach((o, i) => {
+      const pick = ownList.children[i]?.querySelector<HTMLButtonElement>('button[data-world-url]');
+      if (pick && o.link !== null) pick.dataset.worldLink = o.link;
+    });
+    ownHeading.hidden = ownList.hidden = own.length === 0;
+    const recent = words === '' ? readRecentWorlds(visits) : [];
+    drawWorlds(recentList, recent);
+    recentHeading.hidden = recentList.hidden = recent.length === 0;
+    lobbyLine.textContent = worlds.length > 0 ? STRINGS.lobbyLine : words !== '' ? STRINGS.noMatch(words) : STRINGS.noWorlds;
+    // A service's own feed takes the place of the one the build names; with no service named, that one is read now.
+    if (!servicesAt) oldFeed();
+    svc(true);
+  };
+  /** Reads the feed the build names, once. */
+  const oldFeed = (): void => {
+    if (feedAt === null || feedAsked) return;
+    feedAsked = true;
+    void win
+      .fetch(feedAt, { credentials: 'omit', referrerPolicy: 'no-referrer' })
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((text) => {
+        feedWorlds = frames === null ? [] : readFeed(text, page(), frames);
+        if (feedWorlds.length > 0) listWorlds(matchWorlds(worldsOffered(), listedWords), listedWords);
+      })
+      .catch(() => undefined);
+  };
+  const drawWorlds = (into: HTMLElement, worlds: readonly SampleWorld[]): void => {
+    into.textContent = '';
     for (const world of worlds) {
       const item = doc.createElement('li');
       const pick = doc.createElement('button');
@@ -920,9 +1080,8 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       site.textContent = world.host;
       pick.append(name, site);
       item.appendChild(pick);
-      list.appendChild(item);
+      into.appendChild(item);
     }
-    lobbyLine.textContent = worlds.length > 0 ? STRINGS.lobbyLine : words !== '' ? STRINGS.noMatch(words) : STRINGS.noWorlds;
   };
 
   /**
@@ -947,6 +1106,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   /** What the card is for, and so what the bar's button to it says; null when there is nothing for a card to say. */
   const setCardFor = (what: 'file' | 'posted' | null): void => {
     cardFor = what;
+    makeBox.hidden = what !== 'file';
     const label = what === 'posted' ? STRINGS.yourLink : service === null ? STRINGS.yourFile : STRINGS.getLink;
     (cardChip.lastElementChild ?? cardChip).textContent = label;
     cardChip.setAttribute('aria-label', label);
@@ -1008,14 +1168,36 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     // The entry remembers how far ahead the line goes, for after this page is loaded again.
     if (furthestKept() !== furthest) win.history.replaceState({ ...(win.history.state as object), step: at, top: furthest }, '');
   };
+  /**
+   * A file a world hands up to save, since its frame can save nothing (fileHandUp.ts, fetched with the first). It
+   * is heard on the port of a world's frame and nowhere else, and only while that frame is the one on show, asked
+   * once the code is there: a world closed while it was on its way gets no card. That code trusts none of it.
+   */
+  let handUps: Promise<import('./fileHandUp').HandUps> | undefined;
+  const hearFiles = (frame: HTMLIFrameElement, bound: BoundStraightFour, started: Promise<HandedDocument>): void =>
+    bound.onMessage((data) => {
+      const type = (data as { type?: unknown } | null)?.type;
+      // A world asks to have its visitor signed in for its own store (ownerSignIn.ts, fetched with the first ask). It
+      // is given the document this page fetched for that world, and no word of a press: the visitor answers the page.
+      if (type === 'sign-in') void import('./ownerSignIn').then((h) => h.heard(frame, data, () => (current?.kind === 'world' && current.frame === frame ? started : null), bound, win, say));
+      if (type !== 'file') return;
+      void (handUps ??= import('./fileHandUp').then((m) => m.createHandUps(doc, { now }))).then((h) =>
+        h.heard(frame, data, () => (current?.kind === 'world' && current.frame === frame ? new URL(current.place.source).host : null), bound),
+      );
+    });
+  /** The world on show is closed or replaced: a card for its file goes with it. */
+  const dropHandUp = (): void => void handUps?.then((h) => h.drop());
   const closeFrame = (): void => {
+    dropHandUp();
     if (importWait !== undefined) win.clearTimeout(importWait);
     importWait = undefined;
     if (startWait !== undefined) win.clearTimeout(startWait);
     startWait = undefined;
+    stopHolding();
     current?.bound.close();
     current?.frame.remove();
     current = null;
+    svc();
     root.removeAttribute('data-vr');
     setTitle('');
     loading.hidden = true;
@@ -1025,14 +1207,14 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     showBar(true);
   };
   /** `opening`: what the page says until the frame has something of its own to show. */
-  const makeFrame = (src: string, opening: string, sandbox: string = FRAME_SANDBOX): HTMLIFrameElement => {
+  const makeFrame = (src: string, opening: string, sandbox: string = FRAME_SANDBOX, allow: string = FRAME_ALLOW): HTMLIFrameElement => {
     loading.textContent = opening;
     loading.hidden = false;
     stage.removeAttribute('data-blank');
     const frame = doc.createElement('iframe');
     frame.id = 'outer-frame';
     frame.setAttribute('sandbox', sandbox);
-    frame.setAttribute('allow', FRAME_ALLOW);
+    frame.setAttribute('allow', allow);
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.title = STRINGS.frameTitle;
     // The address before the frame is in the page: its first load then adds no step to the page's history.
@@ -1213,28 +1395,73 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     // StraightFour with no rights, WebVerse its host: a fresh secret in its address, which its window shows back
     // with `ready` to be handed the one port everything else travels on (host/hostPort.ts).
     const opening = lobby !== null && place.url === lobby.url ? STRINGS.openingLobby : STRINGS.opening(host);
-    const startDocument = fetchStartDocument((u, i) => win.fetch(u, i), place.url);
+    // A world opened from its host's link with a pass: the pass goes with its own files alone, here and in its frame.
+    const pass = options.worldPass && options.worldPass.worldUrl === place.url ? options.worldPass.pass : undefined;
+    const editPass = options.editPass && options.editPass.worldUrl === place.url ? options.editPass.pass : undefined;
+    // Whether this page can ask the world's host for an edit pass: a world at a world address on its sign-in host.
+    const edits = hostSignInAddress(place.url, editIssuer) ? { edits: true as const } : {};
+    const pageFetch: typeof fetch = (u, i) => win.fetch(u, i);
+    // A document that came, after a redirect, from another address space than the one this frame's grant is
+    // worked out for is never handed over: the frame made for it is let go, and the place is not opened.
+    let crossed = false;
+    const startDocument = fetchStartDocument(pass ? withWorldPass(pageFetch, folderOf(place.url), pass) : pageFetch, place.url).then(
+      (d): HandedDocument => {
+        if ('failed' in d || landsInSameSpace(place.url, d.finalUrl)) return d;
+        crossed = true;
+        return { url: d.url, failed: true };
+      },
+    );
     // The start document, fetched once, here, as the frame is made: StraightFour does not fetch it itself. A world's
     // saved values: only those of the folder this StraightFour is bound to. The spare, made ahead, if there is one.
-    const taken = takeSpare(opening);
+    // A world on this machine or the visitor's network gets a frame of its own with leave to reach that space; the
+    // spare was made with the usual permissions, and the browser reads them only when it makes a frame's document.
+    const allow = frameAllowFor(place.url);
+    const taken = allow === FRAME_ALLOW ? takeSpare(opening) : null;
     let frame: HTMLIFrameElement;
     let bound: BoundStraightFour;
     if (taken !== null) {
       ({ frame, bound } = taken);
-      bound.assign({ world: place.url, document: startDocument });
+      bound.assign({ world: place.url, document: startDocument, ...(pass ? { pass } : {}), ...(editPass ? { editPass } : {}), ...edits });
     } else {
       const secret = makeSecret((n) => win.crypto.getRandomValues(new Uint8Array(n)));
-      const made = makeFrame(`${framed(place.frameUrl)}&${HANDSHAKE_PARAM}=${secret}`, opening, WORLD_FRAME_SANDBOX);
+      const made = makeFrame(`${framed(place.frameUrl)}&${HANDSHAKE_PARAM}=${secret}`, opening, WORLD_FRAME_SANDBOX, allow);
       frame = made;
-      bound = hostFrame(made, secret, { world: place.url, document: startDocument }, () =>
+      bound = hostFrame(made, secret, { world: place.url, document: startDocument, ...(pass ? { pass } : {}), ...(editPass ? { editPass } : {}), ...edits }, () =>
         current?.kind === 'world' && current.frame === made ? current.folder : folderOf(place.url),
       );
     }
     // The folder the world is bound to: its address's, then its document's once the host has it (after any redirect).
     void startDocument.then((d) => {
-      if (current?.kind === 'world' && current.frame === frame && !('failed' in d)) current.folder = folderOf(d.finalUrl);
+      if (current?.kind !== 'world' || current.frame !== frame) return;
+      if (crossed) {
+        closeFrame();
+        setState('closed');
+        say(STRINGS.cannotOpen);
+        return;
+      }
+      if (!('failed' in d)) current.folder = folderOf(d.finalUrl);
     });
     current = { kind: 'world', place, opened: place.url, entered: false, walked: false, frame, channel: createFrameChannel(frame.contentWindow, HOSTED_ORIGIN), bound, folder: folderOf(place.url) };
+    svc();
+    hearFiles(frame, bound, startDocument);
+    // The pass is held while its world is open: renewed before it runs out, each renewed one to this frame alone.
+    if (pass)
+      void passChunk().then((m) => {
+        if (current?.kind !== 'world' || current.frame !== frame) return;
+        stopHolding = m.holdPass({
+          notes: tabKeeping,
+          worldUrl: place.url,
+          folder: folderOf(place.url),
+          pass,
+          at: options.worldPass?.at ?? Date.now(),
+          renew: options.worldPass?.renew,
+          renewal: (p, r) => m.renewWorldPass(pageFetch, folderOf(place.url), p, r),
+          push: (p, r) => (current?.kind === 'world' && current.frame === frame ? ((options.worldPass = { worldUrl: place.url, pass: p, at: Date.now(), renew: r }), bound.post({ type: 'pass', pass: p }) || null) : false),
+          now: Date.now,
+          setTimer: (run, ms) => win.setTimeout(run, ms),
+          clearTimer: (id) => win.clearTimeout(id),
+        });
+      });
     // From the moment the page opens it: the address is the page's own knowledge, not anything the place says.
     placeIs(place.url);
     nameTab();
@@ -1245,6 +1472,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       startWait = undefined;
       if (current?.kind === 'world' && current.frame === frame && !heard.has(frame)) {
         say(STRINGS.didNotStart, undefined, { label: STRINGS.reload, run: () => win.location.reload() });
+        saidNotStarted = frame;
       }
     }, WORLD_FRAME_START_MS);
     if (record === 'home') writeAddress(null, 'push');
@@ -1260,7 +1488,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     nameTab();
     say('');
     setState('empty');
-    listWorlds(samples);
+    listWorlds(worldsOffered());
     setPanel('lobby');
   };
   /** The two cards a visitor may land under go once they have gone anywhere; the first of them is not shown again. */
@@ -1288,14 +1516,23 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     refreshCue();
   };
   /**
-   * Forget what this page remembers: everything it keeps between visits
-   * (the look, the first-visit card, the last place, where Get a link goes
-   * and any service added), and any world kept for a hand-over. The page
-   * goes back, at once, to what a first visit has, and says what it cleared.
+   * Forget what this page remembers: everything WebVerse keeps in this
+   * browser, in either store (the look, the first-visit card, the last place,
+   * where Get a link goes and any service added, the worlds visited, the
+   * visitor's sign-in, everything kept for StraightFour and the worlds, the
+   * tab's notes), and any world kept for a hand-over. Only the choice not to
+   * be counted stays (menuParts.ts, `forgetEverything`). The page goes
+   * back, at once, to what a first visit has, and says what it cleared.
    */
   const forgetAll = (): void => {
     setPanel(null);
     store.forgetAll();
+    stopHolding();
+    // The sweep, which says it forgot once it has.
+    void handoffChunk().then((m) => {
+      m.forgetEverything(doc, STRINGS, say, lastingForHost, keptForHost.tab);
+      svc();
+    });
     void hand.forget().catch(() => undefined);
     comeBack.hidden = true;
     returnTo = null;
@@ -1304,7 +1541,6 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     sayService();
     setTheme('auto');
     refreshCue();
-    say(STRINGS.forgot);
   };
   /**
    * Whether `url` is the lobby: home is never somewhere to be taken back to. The same document is the same
@@ -1351,6 +1587,11 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     closeFrame();
     say('');
     putCardsAway();
+    // The section's choices go on with the same file in a fresh StraightFour, and with nothing else.
+    if (placeCard !== null && !placeCard.owns(handoff)) {
+      placeCard.dispose();
+      placeCard = null;
+    }
     const place = importPlace(page(), frames);
     // A file's frame is StraightFour with no rights too, WebVerse its host: the visitor's files go to it on the port.
     const secret = makeSecret((n) => win.crypto.getRandomValues(new Uint8Array(n)));
@@ -1358,8 +1599,16 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     // No world to name and no folder: a world made from a file keeps nothing between visits.
     const bound = hostFrame(frame, secret, { world: '' }, () => folderOf(place.frameUrl));
     bound.onMessage((data) => {
+      if (current?.kind !== 'file' || current.frame !== frame) return;
+      // The picture asked for as the place is handed over (`getLink`): heard by whoever asked, and by nothing else.
+      if (pictureHeard?.(data)) return;
+      // Once there is a world, only the card's section is heard: a world rebuilt with the visitor's choices
+      // replaces it, and the visitor's place is the section's own.
+      if (current.world !== null) {
+        current.world = placeCard?.heard(data) ?? current.world;
+        return;
+      }
       // The world this frame made, coming back as files: taken once, and only if it reads as a world.
-      if (current?.kind !== 'file' || current.frame !== frame || current.world !== null) return;
       current.world = readImportHandoff(data);
       // The frame already said how it went: the card shows now.
       if (current.world !== null && current.said !== undefined) presentFile(current);
@@ -1583,6 +1832,36 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     showOwn(service === null);
     setCardFor('file');
     openCard();
+    mountPlace();
+  };
+  /**
+   * The card's "Make it a place" section for the file on show, fetched the first time it is needed. A world that
+   * cannot be made again here (one brought back from a service, with only its folder) has none.
+   */
+  const mountPlace = (): void => {
+    const file = current?.kind === 'file' ? current : null;
+    if (file === null || placeCard !== null) return;
+    void import('./placeSection').then((mod) => {
+      if (current !== file || placeCard !== null) return;
+      const source = mod.placeSourceOf(file.handoff, file.world, file.name);
+      if (source === null) return;
+      placeCard = mod.mountPlaceSection(
+        makeBox,
+        doc,
+        {
+          touch,
+          source,
+          name: () => nameField.value.replace(/\s+/g, ' ').trim() || cardName.replace(/\.[^.]+$/, ''),
+          send: (message) => {
+            if (current?.kind !== 'file') return;
+            // What a fresh StraightFour for this file is handed: the world as the visitor last chose it.
+            if ('models' in message) current.handoff = message;
+            current.bound.post(message);
+          },
+        },
+        file.handoff,
+      );
+    }, () => undefined);
   };
   /**
    * The card for a world that has just been given an address by a service:
@@ -1795,7 +2074,14 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     if (onBlendMessage(event)) return;
     if (current === null || frames === null) return;
     // Anything at all from the frame's own window, its handshake included, says its code is running.
-    if (event.source !== null && event.source === current.frame.contentWindow) heard.add(current.frame);
+    if (event.source !== null && event.source === current.frame.contentWindow) {
+      heard.add(current.frame);
+      // Said not to have started and speaking now: it was only slow, so that word is taken back, if it still stands.
+      if (saidNotStarted === current.frame) {
+        saidNotStarted = undefined;
+        if (noticeText.textContent === STRINGS.didNotStart) say('');
+      }
+    }
     const message = current.channel.receive(event, now());
     if (message === 'flood') {
       closeFrame();
@@ -1814,6 +2100,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       // The frame for a file says how the file went and whether the visitor is walking in it. Nothing else a
       // world frame says is heard from it: it has no address and no title of its own to report.
       if (message.type === 'walking') onWalking(message.on);
+      if (message.type === 'vr') counter.vr();
       // The same file, handed to a fresh StraightFour.
       if (message.type === 'again' && startAgain(message)) return showFile(current.name, current.handoff, current.world);
       if (message.type !== 'import') return;
@@ -1822,9 +2109,13 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       loading.hidden = true;
       // As for any place: the frame offers its own Enter VR button, and the bar leaves it room.
       if (message.state === 'opened') root.toggleAttribute('data-vr', message.vr === true);
+      if (message.state === 'opened') counter.entered('local');
+      else counter.loading();
       // The visitor's files go on the port, to the StraightFour WebVerse started there and no other document.
       if (message.state === 'ready') current.bound.post(current.handoff);
       else {
+        // A world made again with the visitor's choices is the same file: the card stays as it is.
+        if (placeCard?.settled(message.state)) return;
         // The world comes back on the port and this word by window message: whichever is second shows the card.
         current.said = message.state;
         if (current.world !== null) presentFile(current);
@@ -1850,6 +2141,8 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     if (message.type === 'status') {
       const url = trueAddress(message.url, current.place.source);
       if (url === null) return;
+      // The frame is loading a world, or is in another than it was: a card for the last one's file goes.
+      if (message.state === 'loading' || url !== current.place.url) dropHandUp();
       // A place entered outside the folder this StraightFour is bound to (a redirect led there) is a change of
       // folder: never shown in the bar from what the frame says, but opened afresh, the host fetching its document
       // itself. A load that failed or is under way elsewhere is reported as it is.
@@ -1859,6 +2152,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
         return;
       }
       setState(message.state);
+      if (message.state !== 'entered') counter.loading();
       // The frame has its own word on how the load is going from here.
       loading.hidden = true;
       if (message.state === 'entered') {
@@ -1868,7 +2162,10 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
         // one is a step the visitor took inside the frame, and Back should undo it.
         const step = current.entered && url !== current.place.url ? 'push' : 'replace';
         current.entered = true;
+        if (current.kind === 'world') current.worldPointer = message.pointer === 'world';
         current.place = { ...current.place, url };
+        counter.entered(url);
+        svc(true);
         // The frame offers its own Enter VR button: the bar leaves room at its end for it.
         root.toggleAttribute('data-vr', message.vr === true);
         // Only an address on the source the page opened gets here (trueAddress), so the site in the field is still
@@ -1899,8 +2196,17 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
         // visitor is already somewhere in (a door that led nowhere) stays as it is.
         if (!current.entered) stage.setAttribute('data-blank', '');
         if (message.reason === 'refused') {
-          // The link is to the address this page opened, which the visitor chose; never to one the frame names.
-          say(STRINGS.refused(new URL(current.place.source).host), { href: current.opened, label: STRINGS.ownPage }, ...backToLobby);
+          // The link is to the address this page opened, which the visitor chose; never to one the frame names. On
+          // the host this page signs in at, it is Sign in instead: that world's own page there, asked to sign the
+          // visitor in, opened as the link always is (a new tab), so the page still opens no window of its own.
+          const there = hostSignInAddress(current.opened, editIssuer);
+          const opened = current.opened;
+          const host = new URL(current.place.source).host;
+          const tell = (): void => say(STRINGS.refused(host), { href: there ?? opened, label: there ? STRINGS.signIn : STRINGS.ownPage }, ...backToLobby);
+          // There, the page first goes to the world's host for a pass, once (net/passKeeping.ts): while the visitor is
+          // signed in there, the host sends the tab straight back with one, with no click.
+          if (there) void passChunk().then((m) => (m.mayHandOff(tabKeeping, opened, Date.now()) ? (options.leave ?? ((a: string) => win.location.replace(a)))(there) : tell()), tell);
+          else tell();
         } else {
           // Why it did not open is not the visitor's to fix, and is not said: a host that is down and one that
           // does not let other pages read it look the same from here.
@@ -1910,9 +2216,30 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     } else if (message.type === 'title') {
       // The page's own lobby may be called what the page calls it; no other world may.
       setTitle(shownTitle(message.title, isLobby(current.place.url) ? [] : [...ownWords, ...added.flatMap((each) => [each.name, each.host])]));
-      if (current.entered && !isLobby(current.place.url)) store.setLast(current.place.url, placeTitle);
+      if (current.entered && !isLobby(current.place.url)) {
+        store.setLast(current.place.url, placeTitle);
+        rememberVisit(visits, { title: placeTitle || new URL(current.place.source).host, url: current.place.url, host: new URL(current.place.source).host, picture: null }, Date.now());
+      }
     } else if (message.type === 'walking') onWalking(message.on);
-    else if (message.type === 'place') {
+    else if (message.type === 'vr') counter.vr();
+    else if (message.type === 'edit') {
+      // The visitor pressed "sign in to edit" in the world. Only on a press the browser saw just now; and only for a
+      // world the page itself loaded from the host it signs in at, so a world anywhere else can never send the tab
+      // away, whatever it asks. The tab keeps the flow (its verifier, that host, that world) for the way back.
+      if (activation() === false) return;
+      const asked = current;
+      const world = current.place.url;
+      // Loaded only now: asking for a pass is not part of the page's first paint.
+      void import('../net/editPassStart').then((m) => m.startEditFlow(world, editIssuer, win.location.href, Date.now(), win.crypto)).then(
+        (started) => {
+          // Still the world that asked: a frame swapped meanwhile gets nothing.
+          if (started === null || current !== asked) return say(STRINGS.cannotEditHere);
+          tabKeeping?.setItem(EDIT_FLOW_KEY, editFlowText(started.flow));
+          win.location.assign(started.address);
+        },
+        () => say(STRINGS.cannotEditHere),
+      );
+    } else if (message.type === 'place') {
       // Where the visitor is inside the world they entered. The page keeps the address it holds for the world and
       // changes only what follows its `#`, and moving on is not a step Back undoes. The lobby stays unnamed.
       if (!current.entered || isLobby(current.place.url)) return;
@@ -1952,7 +2279,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       address.blur();
       refreshAddress();
     } else {
-      listWorlds(matchWorlds(samples, typed.words), typed.words);
+      listWorlds(matchWorlds(worldsOffered(), typed.words), typed.words);
       setPanel('lobby');
     }
   };
@@ -1988,7 +2315,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     // With no world open the panel of worlds is all there is, and stays.
     if (openPanel === name && !(name === 'lobby' && current === null)) closePanel();
     else {
-      if (name === 'lobby') listWorlds(samples);
+      if (name === 'lobby') listWorlds(worldsOffered());
       setPanel(name);
       // The keyboard goes into the panel: its first control, or the panel itself when it has none.
       const { panel } = panels[name];
@@ -2002,7 +2329,9 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   };
   const onListClick = (event: Event): void => {
     const chosen = (event.target as Element | null)?.closest<HTMLElement>('button[data-world-url]');
-    if (chosen?.dataset.worldUrl) open(chosen.dataset.worldUrl, 'push');
+    // One of the visitor's own restricted places: its link, which opens it here with a pass for it.
+    if (chosen?.dataset.worldLink) win.location.assign(chosen.dataset.worldLink);
+    else if (chosen?.dataset.worldUrl) open(chosen.dataset.worldUrl, 'push');
   };
   const onKey = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
@@ -2119,6 +2448,8 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
    * send this place to, or null when they were not asked. A service they
    * added is handed nothing unless it is the one they just agreed to.
    */
+  /** Hears the frame's answer to the question for a picture, while one is being waited for. */
+  let pictureHeard: ((data: unknown) => boolean) | null = null;
   const getLink = async (world: ImportHandoff, ask: { restricted: boolean; name: string; agreedTo: string | null }): Promise<void> => {
     if (service === null || hand.notes === null) throw new Error('no service');
     if (service.added && ask.agreedTo !== service.address) throw new Error('not agreed');
@@ -2135,8 +2466,13 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     const handover = buildHandover({ target: service, pageHref: win.location.href, world: titled, name, restricted: ask.restricted, state });
     const asking = askAddress(service, win.location.href, state);
     if ('refused' in handover || asking === null) throw new Error('refused');
+    // A picture of the place as the visitor sees it, from the frame showing it: what its card and its link will
+    // show (publishPicture.ts). Taken now, since the form is built on a page that shows nothing; never of a place
+    // only some people may see; and a frame that gives none in time does not hold the place back.
+    const file = current?.kind === 'file' && !ask.restricted ? current : null;
+    const picture = file && (await handoffChunk().then((m) => m.takePicture((message) => file.bound.post(message), win, hand.pictureWaitMs, (heard) => void (pictureHeard = heard))).catch(() => null));
     // The form is built from what is kept, after the tab comes back. A world that cannot be kept cannot be sent.
-    if (!(await hand.keep(titled).catch(() => false))) throw new Error('not kept');
+    if (!(await hand.keep(picture ? { ...titled, picture } : titled).catch(() => false))) throw new Error('not kept');
     notePending(hand.notes, { state, name, service: service.origin, step: 'asking', restricted: ask.restricted });
     hand.go(asking);
   };
@@ -2205,7 +2541,9 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       }
       // The tick counts only for a service that offers it, whatever the note says.
       const restricted = pending.restricted === true && target.tick !== undefined;
-      const handover = buildHandover({ target, pageHref: win.location.href, world, name: pending.name, restricted, state: pending.state, ticket });
+      // The picture taken as the visitor left becomes a file of the place here, and only for a place anyone may open.
+      const shot = restricted ? null : await handoffChunk().then((m) => m.pictured(world, world.picture, win as unknown as XmlTools)).catch(() => null);
+      const handover = buildHandover({ target, pageHref: win.location.href, world: shot ?? world, name: pending.name, restricted, state: pending.state, ticket, picture: shot !== null });
       const { policies, referrer } = pagePolicy();
       const kept = !('refused' in handover) && mayHandTo(target.origin, policies, referrer) && (await hand.keep(world).catch(() => false));
       if ('refused' in handover || !kept) {
@@ -2377,6 +2715,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
 
   win.addEventListener('message', onMessage);
   win.addEventListener('hashchange', onHashChange);
+  doc.addEventListener('visibilitychange', onVisibility);
   win.addEventListener('focus', onFocusBack);
   doc.addEventListener('keydown', onKey);
   doc.addEventListener('dragover', onDragOver);
@@ -2438,6 +2777,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
     showBar(true);
   });
   list.addEventListener('click', onListClick);
+  recentList.addEventListener('click', onListClick);
   select.addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', onFileChosen);
   start.addEventListener('click', onStart);
@@ -2483,6 +2823,8 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
   setState('empty');
   refreshBack();
   nameTab();
+  // Back from asking a world's host to edit a world, and told no.
+  if (options.editRefused) say(STRINGS.notYourWorld);
   if (frames === null) {
     sayNoFrames();
     // The visitor is told the page is not set up. What is missing is for whoever set it up, and is said to them.
@@ -2519,24 +2861,25 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
         comeBack.hidden = false;
       } else if (lobby !== null && !store.welcomed()) welcome.hidden = false;
     } else if (doc.getElementById('outer-frame') === null) {
-      listWorlds(samples);
+      listWorlds(worldsOffered());
       setPanel('lobby');
     }
   }
   if (justAdded !== null && frames !== null) say(STRINGS.addedService(justAdded));
 
   // What visitors saved at StraightFour's address before it ran with no rights, moved here at each start
-  // (oldValuesHost.ts). This page runs only outside any frame (outerMain.ts checks first).
+  // (oldValuesHost.ts, fetched as the page starts, off its first paint). This page runs only outside any frame
+  // (outerMain.ts checks first).
   if (options.migrate !== false && frames !== null && lastingForHost !== null) {
     const kept = lastingForHost;
-    void migrateOldValues({
+    void import('./oldValuesHost').then((m) => m.migrateOldValues({
       win,
       doc,
       frameBase: `${frameOriginOf(page(), frames)}${frames.path}`,
       areas: hostAreas,
       read: (area, key) => kept.getItem(`${HOST_KEY_PREFIX}${area}:${key}`),
       nonce: () => makeSecret((n) => win.crypto.getRandomValues(new Uint8Array(n))),
-    });
+    }));
   }
 
   return {
@@ -2545,6 +2888,7 @@ export function mountOuterPage(win: Window, doc: Document, options: OuterPageOpt
       dropSpare();
       win.removeEventListener('message', onMessage);
       win.removeEventListener('hashchange', onHashChange);
+      doc.removeEventListener('visibilitychange', onVisibility);
       win.removeEventListener('focus', onFocusBack);
       win.removeEventListener('pageshow', onPageShow);
       win.removeEventListener('popstate', refreshBack);

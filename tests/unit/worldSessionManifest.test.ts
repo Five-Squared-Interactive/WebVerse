@@ -331,3 +331,78 @@ describe('a fetched prototype’s parameter default and the manifest (test 7)', 
     expect(session.state().manifest.status).toBe('unused');
   });
 });
+
+describe('a manifest stays in its document’s address space (§5.12)', () => {
+  /** Answers by full address; a route may land somewhere else, as after a redirect. */
+  function exactFetch(routes: Record<string, { body: string; landed?: string }>, seen: string[]): typeof fetch {
+    return (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      seen.push(url);
+      const route = routes[url];
+      if (!route) return new Response('not found', { status: 404, statusText: 'Not Found' });
+      const res = new Response(route.body, { status: 200 });
+      Object.defineProperty(res, 'url', { value: route.landed ?? url });
+      return res;
+    }) as unknown as typeof fetch;
+  }
+  const LOCAL_ROOT = 'https://localhost:8443/hall/index.veml';
+  const LAN_NAMES = JSON.stringify({ hero: 'http://192.168.1.1/admin/hero.glb' });
+
+  it('a world on this machine does not fetch a manifest from a public address, so none of its names resolve', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      exactFetch(
+        {
+          [LOCAL_ROOT]: { body: veml(`<manifest href="${CDN}manifest.json"/>`, `<asset tag="hero" src="manifest:hero"/>`) },
+          [`${CDN}manifest.json`]: { body: LAN_NAMES },
+        },
+        seen,
+      ),
+    );
+    const { session } = makeSession();
+    await session.loadWorld(LOCAL_ROOT);
+    await settled(session);
+    expect(session.state().manifest?.status).toBe('failed');
+    expect(seen).not.toContain(`${CDN}manifest.json`);
+    expect(seen).not.toContain('http://192.168.1.1/admin/hero.glb');
+  });
+
+  it('a manifest that lands in another address space after a redirect resolves nothing', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      exactFetch(
+        {
+          [LOCAL_ROOT]: { body: veml(`<manifest href="manifest.json"/>`, `<asset tag="hero" src="manifest:hero"/>`) },
+          'https://localhost:8443/hall/manifest.json': { body: LAN_NAMES, landed: `${CDN}manifest.json` },
+        },
+        seen,
+      ),
+    );
+    const { session } = makeSession();
+    await session.loadWorld(LOCAL_ROOT);
+    await settled(session);
+    expect(session.state().manifest?.status).toBe('failed');
+    expect(seen).not.toContain('http://192.168.1.1/admin/hero.glb');
+  });
+
+  it('a manifest in the world’s own address space still resolves', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      exactFetch(
+        {
+          [LOCAL_ROOT]: { body: veml(`<manifest href="https://127.0.0.1:8443/manifest.json"/>`, `<asset tag="hero" src="manifest:hero"/>`) },
+          'https://127.0.0.1:8443/manifest.json': { body: JSON.stringify({ hero: 'https://localhost:8443/hall/hero.glb' }) },
+        },
+        seen,
+      ),
+    );
+    const { session } = makeSession();
+    await session.loadWorld(LOCAL_ROOT);
+    await settled(session);
+    expect(session.state().manifest?.status).toBe('resolved');
+    expect(seen).toContain('https://localhost:8443/hall/hero.glb');
+  });
+});

@@ -29,12 +29,14 @@ import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { createClient } from '@fivesqd/worldsync/client';
 import type { KeyStore, ShellSignIn } from '../planet/signIn';
 import { createPassFlow, type PassFlow } from './passFlow';
+import { withOwnerSignIn, type OwnerPort } from './ownerSignIn';
 import { createPlacementEditor, editKeys, type EditKeys, type PlacementEditor } from './placementEditor';
 import { SHAPE_DEFAULT_COLOR, SHAPE_PREFABS, isShapeRef, modelOf, placementEntities, placementEntity, placementEntityId, placementsFor, readPalette, shapeEntity, shapeOf, styleOf, type Placement, type PlacementEntity, type PlacementTransform, type PlacementsForWorld, type Prefab } from './placements';
 import { clipsUnder, fireTrigger, hasAnimate } from './placementTriggers';
 import { createBuildSection, type BuildingTools, type BuildSection, type TemplateDraft } from './buildMenu';
 import { glbAnimationNames, uploadTemplate } from './paletteWrite';
 import { savePicture, shootView } from './worldPicture';
+import { createWorldosClient, type WorldosClient } from './worldosClient';
 import { worldAccessOf } from '../../net/worldRequests';
 import { detectTouchPrimary } from '../../input/deviceDetection';
 import { STICK_BASE_PX, STICK_INSET_PX, TOUCH_BUTTON_BOTTOM_PX, TOUCH_BUTTON_PX } from '../../input/touchButtons';
@@ -134,6 +136,14 @@ export interface PlacementsViewOptions {
   warn: (name: string, path: string) => void;
   /** Test seams: a pass flow of the test's own, a socket of its own, storage of its own. */
   passFlow?: (o: { passIssuer: string; audience: string; resource: string; vouched: () => boolean; changed?: () => void }) => PassFlow;
+  /**
+   * Under the WebVerse app, the port the frame was started on. The frame signs nobody in, so for a store that
+   * names a pass issuer of its own the page around it is asked on this port (ownerSignIn.ts), and it is that page
+   * that asks the visitor. Absent on a page of its own, which signs in itself.
+   */
+  ownerPort?: OwnerPort;
+  /** Where to show a palette picture from, or null for none: a restricted world's are fetched with its pass (passPictures.ts). */
+  pictureOf?: (src: string) => Promise<string | null>;
   openSocket?: (url: string) => ChangesSocket;
   keep?: KeyStore;
   pending?: KeyStore;
@@ -221,6 +231,11 @@ export interface PlacementsView {
   addTool(name: string, picture: string | null, press: () => void): string | null;
   removeTool(id: string): boolean;
   clearTools(): void;
+  /**
+   * The world's scripts' way to the programs its store runs (script interface §11). Undefined until the
+   * store's description was read; from then on always there, answering null for a world whose store has none.
+   */
+  readonly worldos: WorldosClient | undefined;
   dispose(): void;
 }
 
@@ -430,12 +445,19 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
   });
 
   const offered = (): boolean => !!editor?.offered();
+  /** The store refused a script's request for want of standing (401 or 403), since this world opened. */
+  let serverRefused = false;
   const showNotice = (): void => {
     if (!noticeEl || !editor) return;
     const r = editor.reason();
     const trusted = flow?.trusted();
-    noticeEl.style.display = r === 'sign-in' && hint('placements.edit') !== 'none' ? 'block' : 'none';
-    noticeEl.textContent = trusted === false ? 'This WebVerse can’t sign you in to edit this world' : 'Sign in to edit this world';
+    const toEdit = r === 'sign-in' && hint('placements.edit') !== 'none';
+    // Signing in for the store's own sake, whatever the world says of editing: only after the store refused a
+    // request, only where this page can sign the visitor in for it itself, and only while they hold no pass. Under
+    // the WebVerse app this page cannot, and the page around it asks the visitor instead.
+    const toStore = serverRefused && trusted === true && !flow?.token() && editor.passMayBeSought();
+    noticeEl.style.display = toEdit || toStore ? 'block' : 'none';
+    noticeEl.textContent = !toEdit && toStore ? 'Sign in' : trusted === false ? 'This WebVerse can’t sign you in to edit this world' : 'Sign in to edit this world';
     const bar = offered() && hint('placements.edit-bar') !== 'none';
     if (dockEl) dockEl.style.display = bar ? 'flex' : 'none';
     if (barEl) barEl.style.display = bar ? 'flex' : 'none';
@@ -469,8 +491,9 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
   const pictureIn = (cell: HTMLElement, src: string, alt: string): void => {
     if (!mayShow(src)) return;
     const img = doc!.createElement('img');
-    img.src = src;
     img.alt = alt;
+    if (o.pictureOf) void o.pictureOf(src).then((shown) => (shown === null ? img.remove() : void (img.src = shown)));
+    else img.src = src;
     cell.appendChild(img);
   };
   /** Names an item above the dock: while the pointer is on it, or for a moment once it is chosen. */
@@ -719,7 +742,7 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
 
   const addTemplate = async (draft: TemplateDraft): Promise<string | null> => {
     if (!loaded) return 'This world has no palette to add to.';
-    const r = await uploadTemplate({ fetchImpl: o.fetchImpl, base: loaded.paletteBase, pass: flow?.token() ?? null, ...draft });
+    const r = await uploadTemplate({ fetchImpl: o.fetchImpl, base: loaded.paletteBase, pass: editor?.vouched() ? (flow?.token() ?? null) : null, ...draft });
     if (!r.ok) return r.error;
     await rereadPalette();
     return null;
@@ -832,6 +855,11 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
     if (on) trigger('touch', on);
   });
 
+  // What the world's scripts ask the store's plugins with. Made once the description was read, whatever it said.
+  let worldos: WorldosClient | undefined;
+  /** A client for a world whose description cannot be used: every call answers null and sends nothing. */
+  const noPlugins = (): WorldosClient => createWorldosClient({ plugins: undefined, writeOrigin: '', descriptionUrl: '', documentUrl: '', fetchImpl: o.fetchImpl, pass: () => null });
+
   let wait = 1000;
   const joinRoom = (): void => {
     const changes = loaded?.description.changes;
@@ -865,6 +893,10 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
           // world_seq, so every notice is read, never compared with the last.
           const intent = ev.intent as { description?: unknown; topic?: unknown } | null;
           if (ours(intent)) void track(rereadPalette());
+        } else if (ev.kind === 'applied' && ev.path === 'plugins') {
+          // A plugin told visitors something. The notice only says to look: the client reads the store.
+          const intent = ev.intent as { description?: unknown; topic?: unknown; plugin?: unknown; plugin_topic?: unknown; n?: unknown } | null;
+          if (ours(intent)) worldos?.onNotice(intent);
         }
       }
     });
@@ -882,11 +914,38 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
         loaded = await placementsFor({ hint, documentUrl: o.documentUrl, fetchImpl: o.fetchImpl });
       } catch (err) {
         o.warn('veml:placements:unavailable', String(err));
+        worldos = noPlugins();
         return;
       }
-      if (!loaded || disposed) return;
+      if (disposed) return;
+      if (!loaded || !loaded.description.entities) worldos = noPlugins();
+      if (!loaded) return;
       for (const w of loaded.warnings) o.warn(w.name, w.path);
       if (!loaded.description.entities) return;
+      const client = createWorldosClient({
+        plugins: loaded.description.plugins,
+        writeOrigin: loaded.description.writeOrigin,
+        descriptionUrl: loaded.descriptionUrl,
+        // The world the visitor opened: the store must name it among the documents these plugins are for.
+        documentUrl: o.documentUrl,
+        fetchImpl: o.fetchImpl,
+        // The pass the visitor already holds for this store, if any: asking a plugin never starts a sign-in.
+        pass: () => flow?.token() ?? null,
+      });
+      worldos = {
+        ...client,
+        // A refusal for want of standing is a reason to offer a sign-in. It starts none, and the request is not
+        // sent again: the script's next one carries the pass, if the visitor signs in.
+        async request(plugin, verb, body) {
+          const answer = await client.request(plugin, verb, body);
+          if (!disposed && !serverRefused && (answer?.status === 401 || answer?.status === 403)) {
+            serverRefused = true;
+            flow?.refused?.();
+            showNotice();
+          }
+          return answer;
+        },
+      };
       prefabs = loaded.palette;
       offerStyles();
       fillSlots();
@@ -905,8 +964,8 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
       const edit = loaded.description.edit;
       let vouched = false;
       if (edit?.clientId) {
-        const make = o.passFlow ?? ((f) => createPassFlow({ ...f, fetchImpl: (u, init) => o.fetchImpl(u, init), say, keep: o.keep, pending: o.pending, shellSignIn: o.shellSignIn, shellBase: o.shellBase, redirectUri: o.redirectUri, openWindow: o.openWindow, exitPointerLock: () => doc?.exitPointerLock?.() }));
-        flow = make({
+        const make = o.passFlow ?? ((f) => createPassFlow({ ...f, fetchImpl: (u, init) => o.fetchImpl(u, init), say, keep: o.keep, pending: o.pending, shellSignIn: o.shellSignIn, shellBase: o.shellBase, redirectUri: o.redirectUri, openWindow: o.openWindow, exitPointerLock: () => doc?.exitPointerLock?.(), editing: () => hint('placements.edit') !== 'none' }));
+        const asks = {
           passIssuer: edit.issuer,
           audience: edit.clientId,
           resource: loaded.description.writeOrigin,
@@ -915,16 +974,23 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
             showNotice();
             tellSignIn();
           },
-        });
+        };
+        const made = make(asks);
+        // Under the app, a store whose pass is not the world's host's to give: the page around the frame is asked.
+        flow = o.ownerPort && !made.fromHost ? withOwnerSignIn(made, o.ownerPort, { ...asks, description: loaded.descriptionUrl }) : made;
       }
       tellSignIn();
       const described = loaded;
       editor = createPlacementEditor({
         description: described.description,
         descriptionUrl: described.descriptionUrl,
+        // The world the visitor opened: the store must list it for this description before any pass is used.
+        documentUrl: o.documentUrl,
+        warn: o.warn,
         snapshot: described.snapshot,
         hint,
         pass: () => flow?.token() ?? null,
+        passFromHost: flow?.fromHost === true,
         fetchImpl: o.fetchImpl,
         draw,
         redraw,
@@ -934,9 +1000,10 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
         changed: () => showNotice(),
       });
       void track(editor.ready().then(() => {
-        vouched = editor?.reason() !== 'not-vouched';
-        // A sign-in made in place may have come back: its pass is sought now the store vouches.
-        flow?.resume();
+        // Asked of the store's vouching alone: a world that turns editing off has another reason, and is still not vouched for.
+        vouched = editor?.passMayBeSought() === true;
+        // A sign-in made in place may have come back: its pass is sought now the store vouches, and only if it does.
+        if (vouched) flow?.resume();
         // The flow knows the tab's sign-in once it has found its issuer, which may be after this world loaded.
         if (flow) void track(flow.idle().then(tellSignIn));
         // Opened to build, and not yet able to: sign in from here, with no click.
@@ -944,6 +1011,8 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
           const here = (o.signInOnArrival ?? signInRequested)();
           if (here) flow?.beginHere(here);
         }
+        // Under the app, a pass came back and the store still does not vouch: said, not left to vanish.
+        if (editor?.reason() === 'not-vouched' && flow?.fromHost && flow.token()) say('This world’s store didn’t accept the edit pass.');
         showNotice();
       }));
 
@@ -992,6 +1061,7 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
           prefabs: () => prefabs,
           base: () => described.paletteBase,
           mayShow,
+          pictureOf: o.pictureOf,
           choose: chooseFromCatalog,
           // The language's shapes, in a colour the visitor picks; and the tools a script put in the bar.
           shapes: () => shapes(),
@@ -1014,7 +1084,7 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
                   offered: () => !!editor?.scopes().includes('owner'),
                   take: () => shootView(o.scene),
                   save: async (picture: Blob) => {
-                    const r = await savePicture({ fetchImpl: o.fetchImpl, url: described.description.picture!, pass: flow?.token() ?? null, picture });
+                    const r = await savePicture({ fetchImpl: o.fetchImpl, url: described.description.picture!, pass: editor?.vouched() ? (flow?.token() ?? null) : null, picture });
                     return r.ok ? null : r.error;
                   },
                 },
@@ -1091,9 +1161,13 @@ export function createPlacementsView(o: PlacementsViewOptions): PlacementsView {
       drawBar();
       section?.refresh();
     },
+    get worldos() {
+      return worldos;
+    },
     dispose() {
       disposed = true;
       closedRoom = true;
+      worldos?.dispose();
       // The world is left: none of its styles are offered any more.
       o.offerStyles?.({ names: [], current: () => undefined, choose: () => {} });
       socket?.close();

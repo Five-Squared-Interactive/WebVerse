@@ -49,8 +49,6 @@ export interface HostAreas {
   snapshot(lasting: boolean, area: HostArea, folder?: string): Record<string, string>;
   /** Keep a write from StraightFour: a value, or null to remove the key. */
   write(lasting: boolean, area: HostArea, key: string, value: string | null): void;
-  /** Forget everything kept for StraightFour. */
-  forgetAll(): void;
 }
 
 const AREAS = new Set<string>(HOST_AREAS);
@@ -179,16 +177,6 @@ export function createHostAreas(
         else store.setItem(keyOf(area, key), value);
       } catch {
         // Storage refused or full: the write holds for this StraightFour only.
-      }
-    },
-    forgetAll() {
-      for (const store of [lasting, tab]) {
-        if (store === null) continue;
-        try {
-          for (const k of ours(store)) store.removeItem(k);
-        } catch {
-          // Storage refused: nothing more to forget.
-        }
       }
     },
   };

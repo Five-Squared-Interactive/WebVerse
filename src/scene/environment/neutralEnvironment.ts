@@ -5,19 +5,20 @@
  * Neutral IBL environment texture. IN-CORE.
  *
  * `background/color` → solid clear color + a NEUTRAL procedural
- * environment. This builds a small neutral cube (`RawCubeTexture`, 6 mid-gray
- * faces) to serve as `scene.environmentTexture` so PBR materials (glb) get
- * uniform ambient IBL and are never rendered black. It is neutral (a
- * fixed gray), NOT derived from the background color — the color
- * drives the clear color; the IBL is a constant neutral. StandardMaterial
- * primitives are lit by the default lighting profile (defaultLighting.ts).
+ * environment. This builds a small cube (`RawCubeTexture`, 16 texels a side)
+ * to serve as `scene.environmentTexture`, so PBR materials (glb) get ambient
+ * light and reflections and are never rendered black. It is neutral in color
+ * (grey in every channel, never derived from the background color, which only
+ * drives the clear color). Under the default look (defaultLook.ts) it is graded:
+ * bright overhead, a soft horizon, a darker ground below, so a shiny surface
+ * shows a horizon and a rough one is lighter on top than underneath. Otherwise
+ * it is the flat mid-grey every world had before. StandardMaterial primitives
+ * are lit by the default lighting profile (defaultLighting.ts).
  *
  * Lightweight + in-core: every world has an environment, so this is main-bundle
  * (unlike the panorama PhotoDome, which is code-split). It deliberately does
  * NOT use `EnvironmentHelper`/`createDefaultEnvironment` — those add skybox +
- * ground MESHES, which would be pickable/walkable. A prefiltered HDR neutral
- * (directional highlights) would be a refinement; a flat neutral cube is
- * enough to keep PBR materials lit rather than black.
+ * ground MESHES, which would be pickable/walkable.
  *
  * The `RawCubeTexture` class is imported ONLY via the shader-manifest re-export
  * (which keeps every shader-bearing import in one checked place); it carries
@@ -28,28 +29,62 @@ import { Constants } from '@babylonjs/core/Engines/constants';
 import type { Scene } from '@babylonjs/core/scene';
 import { log } from '../../logging/runtimeLog';
 
-/** A neutral, mid-gray value for every face texel (linear-ish ambient). */
-const NEUTRAL = 128; // 0..255 per channel
-
-/** Small face size — enough to be a valid cube, tiny in memory. */
+/** Small face size: enough for a smooth gradient, tiny in memory. */
 const FACE_SIZE = 16;
+
+/** The grey (0..255) seen straight up, at the horizon, and straight down. */
+const ZENITH = 240;
+const HORIZON = 150;
+const GROUND = 55;
+/** The flat grey of every face, outside the default look. */
+const FLAT = 128;
 
 export interface NeutralEnvironmentHandle {
   /** null when the engine could not build a raw cube texture (headless NullEngine). */
   texture: RawCubeTexture | null;
+  /** Grade it, or make it flat again (the default look standing down). */
+  setGraded?(graded: boolean): void;
   dispose(): void;
 }
 
-/** One face buffer of solid neutral gray (RGBA8). */
-function neutralFace(size: number): Uint8Array {
-  const buf = new Uint8Array(size * size * 4);
-  for (let i = 0; i < buf.length; i += 4) {
-    buf[i] = NEUTRAL;
-    buf[i + 1] = NEUTRAL;
-    buf[i + 2] = NEUTRAL;
-    buf[i + 3] = 255;
-  }
-  return buf;
+/** The six faces of the flat neutral environment, RGBA8. */
+export function flatFaces(size: number = FACE_SIZE): Uint8Array[] {
+  return Array.from({ length: 6 }, () => {
+    const buf = new Uint8Array(size * size * 4).fill(FLAT);
+    for (let i = 3; i < buf.length; i += 4) buf[i] = 255;
+    return buf;
+  });
+}
+
+/** The grey seen along a direction whose height is `y` (-1 straight down, 1 straight up). */
+export function neutralShade(y: number): number {
+  if (y >= 0) return HORIZON + (ZENITH - HORIZON) * Math.pow(y, 0.6);
+  // Below the horizon the ground darkens quickly, as the ground's own shade does.
+  return HORIZON - (HORIZON - GROUND) * Math.pow(-y, 0.35);
+}
+
+/**
+ * The six faces (+X, -X, +Y, -Y, +Z, -Z) of the graded neutral environment, RGBA8. A side face's first row is its
+ * top, as a cube map's rows run.
+ */
+export function neutralFaces(size: number = FACE_SIZE): Uint8Array[] {
+  const face = (heightAt: (row: number, col: number) => number): Uint8Array => {
+    const buf = new Uint8Array(size * size * 4);
+    for (let row = 0; row < size; row++) {
+      for (let col = 0; col < size; col++) {
+        const v = Math.round(neutralShade(heightAt(row, col)));
+        const i = (row * size + col) * 4;
+        buf[i] = v;
+        buf[i + 1] = v;
+        buf[i + 2] = v;
+        buf[i + 3] = 255;
+      }
+    }
+    return buf;
+  };
+  const t = (i: number): number => (2 * (i + 0.5)) / size - 1;
+  const side = (row: number, col: number): number => -t(row) / Math.hypot(1, t(row), t(col));
+  return [face(side), face(side), face(() => 1), face(() => -1), face(side), face(side)];
 }
 
 /**
@@ -57,15 +92,8 @@ function neutralFace(size: number): Uint8Array {
  * a handle whose `dispose()` disposes the texture AND clears the scene binding
  * (so a REUSED scene — the unit churn test — returns to baseline).
  */
-export function createNeutralEnvironmentTexture(scene: Scene): NeutralEnvironmentHandle {
-  const faces = [
-    neutralFace(FACE_SIZE), // +X
-    neutralFace(FACE_SIZE), // -X
-    neutralFace(FACE_SIZE), // +Y
-    neutralFace(FACE_SIZE), // -Y
-    neutralFace(FACE_SIZE), // +Z
-    neutralFace(FACE_SIZE), // -Z
-  ];
+export function createNeutralEnvironmentTexture(scene: Scene, graded = false): NeutralEnvironmentHandle {
+  const faces = graded ? neutralFaces(FACE_SIZE) : flatFaces(FACE_SIZE);
   let texture: RawCubeTexture;
   try {
     texture = new RawCubeTexture(
@@ -74,7 +102,7 @@ export function createNeutralEnvironmentTexture(scene: Scene): NeutralEnvironmen
       FACE_SIZE,
       Constants.TEXTUREFORMAT_RGBA,
       Constants.TEXTURETYPE_UNSIGNED_BYTE,
-      false, // no mipmaps (flat ambient — no roughness LODs needed)
+      false, // no mipmaps (a smooth gradient reads the same at every roughness)
       false, // not inverted Y
       Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,
     );
@@ -88,6 +116,9 @@ export function createNeutralEnvironmentTexture(scene: Scene): NeutralEnvironmen
   scene.environmentTexture = texture;
   return {
     texture,
+    setGraded(on: boolean): void {
+      texture.update(on ? neutralFaces(FACE_SIZE) : flatFaces(FACE_SIZE), Constants.TEXTUREFORMAT_RGBA, Constants.TEXTURETYPE_UNSIGNED_BYTE, false);
+    },
     dispose(): void {
       if (scene.environmentTexture === texture) scene.environmentTexture = null;
       texture.dispose();

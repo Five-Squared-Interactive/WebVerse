@@ -15,9 +15,11 @@
  * arithmetic) and looks each colour up in the world's table. The focus's
  * distances come from the depth the scene was drawn with: the first pass on
  * the camera is the one the scene is drawn into, and this pass gives it a
- * depth texture where it has none, as the temporal anti-aliasing does. With
- * neither a grade nor a focus to draw, the pass is off the camera, so the
- * view is exactly as it was.
+ * depth texture where it has none, as the temporal anti-aliasing does. A
+ * first pass drawn with anti-aliasing samples (the bloom keeps four) has no
+ * depth this pass can read, so there is no focus over it. With neither a
+ * grade nor a focus to draw, the pass is off the camera, so the view is
+ * exactly as it was.
  *
  * The blur is a gather over a disc of samples, each counting only where its
  * own blur reaches the pixel, so a sharp near edge does not spill a halo over
@@ -38,6 +40,7 @@ import type { Effect } from '@babylonjs/core/Materials/effect';
 import type { Observer } from '@babylonjs/core/Misc/observable';
 import type { Scene } from '@babylonjs/core/scene';
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture';
+import type { RenderTargetWrapper } from '@babylonjs/core/Engines/renderTargetWrapper';
 import type { GradeFocusFrame, GradeFocusHandle } from './planetView';
 import { MAX_CUBE_SIZE, cubeStrip, maxBlurPx, parseCube, type CubeLut } from './gradeFocus';
 
@@ -277,6 +280,22 @@ export function createGradeFocus(
   };
   // Bound where no table is: the pass always has one to read.
   const neutral = rawTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, Constants.TEXTURE_NEAREST_SAMPLINGMODE);
+  // Bound for the depth where the first pass is drawn with anti-aliasing samples, whose depth cannot be read. On WebGPU
+  // its depth texture is made in a plain float format, which the pass's depth input refuses, and every frame bound
+  // with it is refused; on WebGL2 the scene's depth stays in the multisampled buffer. A depth texture of one texel
+  // stands in, made the first time it is wanted, and nothing is focused.
+  let standIn: RenderTargetWrapper | null = null;
+  const standInDepth = (): InternalTexture | null => {
+    if (!standIn) {
+      try {
+        standIn = engine.createRenderTargetTexture({ width: 1, height: 1 }, { generateMipMaps: false, generateDepthBuffer: false, generateStencilBuffer: false, samples: 1 });
+        standIn.createDepthStencilTexture(0, false, false, 1, Constants.TEXTUREFORMAT_DEPTH32_FLOAT);
+      } catch {
+        /* an engine without depth textures: nothing is bound, as with no depth at all */
+      }
+    }
+    return standIn?.depthStencilTexture ?? null;
+  };
 
   const pass = new PostProcess('planetGradeFocus', 'planetGradeFocus', {
     engine,
@@ -297,7 +316,8 @@ export function createGradeFocus(
   const firstPass = (): PostProcess | null => camera._postProcesses.find((p): p is PostProcess => !!p) ?? null;
   const giveDepth = (pp: PostProcess) => {
     const target = pp.inputTexture;
-    if (!target || target.depthStencilTexture || target.width <= 0) return;
+    // A multisampled target's scene is not drawn into a depth texture given to it: none is given.
+    if (!target || target.depthStencilTexture || target.width <= 0 || target.samples > 1) return;
     try {
       const stencil = engine.isStencilEnable;
       target.createDepthStencilTexture(0, false, stencil, 1, stencil ? Constants.TEXTUREFORMAT_DEPTH24_STENCIL8 : Constants.TEXTUREFORMAT_DEPTH32_FLOAT);
@@ -331,8 +351,13 @@ export function createGradeFocus(
   });
 
   pass.onApplyObservable.add((effect: Effect) => {
-    const depth = firstPass()?.inputTexture?.depthStencilTexture ?? null;
-    if (depth) effect._bindTexture('depthSampler', depth);
+    const target = firstPass()?.inputTexture ?? null;
+    const own = target?.depthStencilTexture ?? null;
+    const multisampled = target !== null && target.samples > 1;
+    // Only a depth drawn with one sample is read; the focus needs it.
+    const depth = own && !multisampled ? own : null;
+    const bound = depth ?? (multisampled ? standInDepth() : null);
+    if (bound) effect._bindTexture('depthSampler', bound);
     const graded = table !== null;
     effect._bindTexture('lutSampler', table?.texture ?? neutral);
     effect.setFloat('graded', graded ? 1 : 0);
@@ -385,6 +410,8 @@ export function createGradeFocus(
       pass.dispose(camera);
       attached = false;
       neutral.dispose();
+      standIn?.dispose();
+      standIn = null;
       for (const t of tables.values()) if (t && t !== 'loading') t.texture.dispose();
       tables.clear();
     },

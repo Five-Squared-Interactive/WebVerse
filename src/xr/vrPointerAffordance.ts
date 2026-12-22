@@ -35,6 +35,8 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import { StandardMaterial, DynamicTexture } from '../engine/shaderImports';
 import type { VrPicture, VrPointerAffordanceLike, VrPointerHand, VrVec3 } from './vrPointer';
+// The pointer's meshes are the shell's: the visitor sees them, a world's own camera never draws them.
+import { SHELL_INTERFACE_MASK } from '../scene/cameras/cameraLayers';
 
 /** Emissive boost applied to a focused portal mesh (the desktop portal highlight). */
 const HIGHLIGHT_EMISSIVE = new Color3(0.35, 0.5, 0.9);
@@ -108,6 +110,7 @@ export function createVrPointerAffordance(scene: Scene): VrPointerAffordance {
     const plane = CreatePlane(`vrptr:${hand}:label`, { width: 0.5, height: 0.125 }, scene);
     plane.material = mat;
     plane.isPickable = false;
+    plane.layerMask = SHELL_INTERFACE_MASK;
     plane.billboardMode = BILLBOARDMODE_ALL;
     plane.setEnabled(false);
     v.label = plane;
@@ -138,6 +141,7 @@ export function createVrPointerAffordance(scene: Scene): VrPointerAffordance {
         mat.disableLighting = true;
         box.material = mat;
         box.isPickable = false;
+        box.layerMask = SHELL_INTERFACE_MASK;
         v.ray = rays[part] = box;
       }
       const o = new Vector3(origin.x, origin.y, origin.z);
@@ -164,6 +168,7 @@ export function createVrPointerAffordance(scene: Scene): VrPointerAffordance {
         mat.disableLighting = true;
         box.material = mat;
         box.isPickable = false;
+        box.layerMask = SHELL_INTERFACE_MASK;
         box.checkCollisions = false;
         v.hand = box;
       }
@@ -214,6 +219,7 @@ export function createVrPointerAffordance(scene: Scene): VrPointerAffordance {
         mat.backFaceCulling = false;
         disc.material = mat;
         disc.isPickable = false;
+        disc.layerMask = SHELL_INTERFACE_MASK;
         disc.rotation.x = Math.PI / 2; // lay flat on the ground
         v.reticle = disc;
       }
@@ -239,6 +245,7 @@ export function createVrPointerAffordance(scene: Scene): VrPointerAffordance {
       plane.material = mat;
       // Not a thing the world's rays pick nor one feet stand on: what is pressed on it is its painter's to work out.
       plane.isPickable = false;
+      plane.layerMask = SHELL_INTERFACE_MASK;
       plane.checkCollisions = false;
       plane.setEnabled(false);
       return {

@@ -18,7 +18,7 @@ export const STRINGS = {
   addressLabel: 'Address',
   /** Seen only when the field has been emptied: at rest it shows where the visitor is. */
   addressPlaceholder: "Paste a link, or type a place's name",
-  fromComputer: 'From your computer',
+  fromComputer: 'Open your own model',
   worlds: 'Worlds',
   menu: 'Menu',
   /** The name of the small button the bar leaves behind: its visible words, then what it does. */
@@ -34,7 +34,7 @@ export const STRINGS = {
   onYourComputer: 'On your computer',
   fileOnComputer: (name: string) => `${name}, on your computer`,
   // The same, where the visitor holds a phone: the file is on it. The panel for it says the same as with a mouse.
-  fromPhone: 'From your phone',
+  fromPhone: 'Open your own model',
   onYourPhone: 'On your phone',
   fileOnPhone: (name: string) => `${name}, on your phone`,
   onlyYouPhone: 'Only you can see it. It is in this tab, on your phone.',
@@ -63,10 +63,14 @@ export const STRINGS = {
   lobbyHeading: 'Places to walk into',
   lobbyLine: 'Click a place to go there.',
   noWorlds: 'Paste a link to go anywhere.',
+  /** Over the worlds last opened in this browser. */
+  recentlyVisited: 'Recently visited',
+  /** The heading over the visitor's own places, from their sign-in. */
+  yourPlaces: 'Your places',
   noMatch: (words: string) => `Nothing here is called "${words}". Paste a link to go anywhere.`,
   closePanel: 'Close',
 
-  // From your computer.
+  // Open your own model.
   openHeading: 'Upload Any 3D Model and Walk Into It',
   /** Said before the word that opens the file picker. */
   openLine: 'Drop a File Here or ',
@@ -177,8 +181,14 @@ export const STRINGS = {
   howToMove: 'How to move',
   about: 'About WebVerse',
   forget: 'Forget what this page remembers',
-  forgot: 'Forgotten: the style, the last place you were, where Get a link goes, and any file kept for it.',
+  /** In the menu, when the page's build names a sign-in: wear your own name and avatar in worlds. */
+  signIn: 'Sign in',
+  signOut: 'Sign out',
+  signedInAs: (name: string) => `Signed in as ${name}`,
+  forgot: 'Forgotten: all but a choice not to be counted.',
   aboutLine: 'WebVerse opens places you can walk around in. Every place is a link: paste one in the bar, or send yours to someone.',
+  /** Under the About line. The number is the package's own version; a test holds the two together. */
+  version: 'WebVerse 4.1.0',
 
   // A world asking to take the visitor elsewhere.
   /** Said before the site, which is shown in bold, with the rest of its address after it. */
@@ -201,7 +211,11 @@ export const STRINGS = {
   worldValuesDropped: 'To make room, what some places you visited longest ago had saved on this device was cleared.',
   tooManyPlaces: 'Too many places were opened in the last minute. Wait a moment, then try again.',
   framedByAnother: 'WebVerse does not run inside another page. Open it in its own tab.',
-  refused: (host: string) => `This place is private. Open it on ${host} and sign in there.`,
+  refused: (host: string) => `This place is private. Sign in on ${host} to see it.`,
+  /** The place's host said the visitor may not edit the place they asked to. */
+  notYourWorld: 'Only this place’s owner can edit it.',
+  /** The visitor asked to edit a place whose host gives no edit passes. */
+  cannotEditHere: 'This place can’t be edited here.',
   ownPage: 'Open it on its own page',
   /** A place that did not open, for whatever reason: the one thing said, with the two ways on. */
   didNotOpen: "That link didn't open. The place may be offline, or its site may not share it with other pages.",

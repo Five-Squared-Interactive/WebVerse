@@ -62,6 +62,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
 import type { ProceduralSkyConfig } from './skyConfig';
+import { drawSkyFirst, keepSkyInRange } from './skyRange';
 
 const DEG_TO_RAD = Math.PI / 180;
 /** Dome radius — large enough to enclose any world (same order as the PhotoDome). */
@@ -289,6 +290,9 @@ export function createProceduralSky(
   // still renders a sensible sun (the missing-sun fallback).
   const sunDir = new Vector3(0.3, 0.6, 0.3).normalize();
   material.setVector3('sunDirection', sunDir);
+  // Drawn behind everything whatever planes the world asks for.
+  const leaveRange = keepSkyInRange(mesh, scene);
+  const leaveOrder = drawSkyFirst(mesh, scene);
 
   return {
     setPickableFalse(): void {
@@ -302,6 +306,8 @@ export function createProceduralSky(
       return material.isReady(mesh);
     },
     dispose(): void {
+      leaveRange();
+      leaveOrder();
       mesh.dispose(false, false);
       material.dispose();
     },

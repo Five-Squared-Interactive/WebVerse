@@ -281,6 +281,21 @@ describe('what the frame tells the page around it', () => {
     expect(none.posted.at(-1)?.message).toEqual({ type: 'status', state: 'entered', url: HOME });
   });
 
+  it('that the world has taken the pointer, on the status that a place was entered, as the world says when it is entered', async () => {
+    const { win, posted } = frameWindow();
+    let worldPointer = true;
+    const frame = startWorldFrame(win, async () => false, undefined, () => worldPointer);
+    await new Promise((r) => setTimeout(r, 0));
+    posted.length = 0;
+    frame.onLifecycle({ kind: 'world-entered', url: HOME, title: 't' }, HOME);
+    worldPointer = false;
+    frame.onLifecycle({ kind: 'world-entered', url: HOME, title: 't' }, HOME);
+    expect(posted.map((p) => p.message)).toEqual([
+      { type: 'status', state: 'entered', url: HOME, pointer: 'world' },
+      { type: 'status', state: 'entered', url: HOME },
+    ]);
+  });
+
   it('says in its own console whether the browser can present VR here, so a missing button can be told from a browser that offers none', async () => {
     const said: unknown[][] = [];
     const info = console.info;
@@ -420,7 +435,7 @@ describe('the page that becomes a frame', () => {
   it('a frame page whose frame code fails to load does not start as an ordinary page', () => {
     // The frame code is awaited before the engine and the session exist.
     const main = read('src/main.ts');
-    const frameAt = main.indexOf("(await import('./frame/frameChunk')).startWorldFrame(window, undefined, boundFolder)");
+    const frameAt = main.indexOf("(await import('./frame/frameChunk')).startWorldFrame(window, undefined, boundFolder,");
     expect(frameAt).toBeGreaterThan(0);
     expect(frameAt).toBeLessThan(main.indexOf('await createEngine(canvas'));
     expect(frameAt).toBeLessThan(main.indexOf('const session = createWorldSession({'));

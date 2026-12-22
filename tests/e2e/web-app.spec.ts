@@ -590,3 +590,63 @@ test.describe('on a phone', () => {
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 });
+
+test.describe('the menu on a laptop', () => {
+  /** The built page as a deployment that offers signing in and counts opens builds it. */
+  const pageSigningIn = (): string => {
+    const built = readFileSync(resolve(process.cwd(), 'dist', 'app.html'), 'utf8');
+    const anchor = /<meta name="webverse-frames-domain"[^>]*>/;
+    const named = built.replace(
+      anchor,
+      (m) => `${m}<meta name="webverse-sign-in" content="http://localhost:9/auth/who" /><meta name="webverse-count" content="http://localhost:9/count" />`,
+    );
+    writeFileSync(join(pages, 'app-sign-in.html'), named);
+    return `${OUTER}/app-sign-in.html`;
+  };
+
+  /** Every row of the open menu can be brought into the window: the first without scrolling, the rest by scrolling the menu. */
+  async function everyRowReachable(page: Page): Promise<void> {
+    await page.locator('#outer-menu').click();
+    const panel = page.locator('#outer-menu-panel');
+    await expect(panel).toBeVisible();
+    await expect(page.locator('#outer-sign-in')).toBeInViewport({ ratio: 1 });
+    // What the menu hides at this width it hides on purpose: the phone's bar buttons, the rows for a window too
+    // narrow for the bar's own, and the services box on a page that names no service to hand worlds to.
+    const hidden = await panel.evaluate((p) =>
+      [...p.children]
+        .filter((c) => c.getClientRects().length === 0)
+        .map((c) => ({ id: c.id, phone: c.classList.contains('outer-phone-only'), narrow: c.classList.contains('outer-narrow-only') })),
+    );
+    for (const h of hidden) expect(h.phone || h.narrow || h.id === 'outer-services', `hidden on purpose: ${h.id}`).toBe(true);
+    const rows = panel.locator(':scope > *:visible');
+    const n = await rows.count();
+    expect(n).toBeGreaterThan(5);
+    for (let i = 0; i < n; i++) {
+      const row = rows.nth(i);
+      const id = (await row.getAttribute('id')) ?? `child ${i}`;
+      await row.scrollIntoViewIfNeeded({ timeout: 5_000 });
+      await expect(row, id).toBeInViewport({ ratio: 1 });
+      // Nothing of the bar covers it.
+      const box = (await row.boundingBox())!;
+      const bar = (await page.locator('#outer-bar').boundingBox())!;
+      expect(box.y + box.height, `${id} clear of the bar`).toBeLessThanOrEqual(bar.y + 1);
+    }
+  }
+
+  test('at 1128 by 617, Sign in is in view when the menu opens, and every row can be reached', async ({ page }) => {
+    await page.setViewportSize({ width: 1128, height: 617 });
+    await page.goto(pageSigningIn());
+    await state(page, 'entered');
+    await everyRowReachable(page);
+  });
+
+  test('zoomed out, the same', async ({ page }) => {
+    await page.setViewportSize({ width: 1128, height: 617 });
+    await page.goto(pageSigningIn());
+    await state(page, 'entered');
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = '0.67';
+    });
+    await everyRowReachable(page);
+  });
+});

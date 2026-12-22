@@ -30,7 +30,7 @@ import { ensureImportServer } from './importServer';
 import { newWorldRoom, presentStaged, showStage, stageBuilt, type ImportDeps, type StageAction } from './importMode';
 import { summarizeImport } from './importSummary';
 import { handBackUrl, isolatedUrl } from './isolation';
-import { stashOpenedWorld, stashPendingImport, takeOpenedWorld, takePendingImport } from './pendingImport';
+import { stashBlenderOutput, stashOpenedWorld, stashPendingImport, takeOpenedWorld, takePendingImport } from './pendingImport';
 
 /** The runtime loader's surface, as its files export it. */
 interface BootProgress {
@@ -311,7 +311,9 @@ async function convertBlend(
     watch?.({ stage: 'staging' });
     const { staged, files: stagedFiles } = await stageBuilt(doc, built);
     const server = await ensureImportServer(win);
-    await stashOpenedWorld(server.store, server.scopeUrl, { documentUrl: staged.documentUrl, title: built.title, modelName: model.name, lines: [...summarizeImport(built), ...notices], files: stagedFiles });
+    // What Blender wrote goes with the world, so the page it goes to can build it again with other choices and no Blender.
+    const blender = await stashBlenderOutput(server.store, server.scopeUrl, result.files);
+    await stashOpenedWorld(server.store, server.scopeUrl, { documentUrl: staged.documentUrl, title: built.title, modelName: model.name, lines: [...summarizeImport(built), ...notices], files: stagedFiles, blender });
   } catch (err) {
     return failed(`Could not open ${model.name}`, [err instanceof Error ? err.message : String(err)]);
   }

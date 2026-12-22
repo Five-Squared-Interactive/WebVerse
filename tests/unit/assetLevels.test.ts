@@ -254,6 +254,8 @@ describe('when the visitor’s level changes', () => {
         report: () => ({ mapSize: 1024, generators: [], declined: [] }),
         setMapSize: async () => undefined,
         setCasterCap: () => undefined,
+        detach: () => undefined,
+        setDefaultLook: () => undefined,
         setDetail: () => undefined,
         dispose: () => undefined,
       },

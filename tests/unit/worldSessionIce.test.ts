@@ -153,3 +153,137 @@ describe('the code for a world that syncs is fetched only for one (§7)', () => 
     expect(syncing.opened).toHaveLength(1);
   });
 });
+
+describe('a member’s avatar stays in the world’s address space', () => {
+  /** The deps the session hands the sync session, caught on their way through the real sync chunk. */
+  const depsFor = async (worldUrl: string) => {
+    const real = await import('../../src/net/syncChunk');
+    let caught: Parameters<typeof real.createWorldsyncSession>[0] | undefined;
+    vi.stubGlobal('fetch', serve(WORLD('')));
+    const engine = new NullEngine();
+    const noScene = new Scene(engine);
+    const camera = new FreeCamera('noWorldCam', new Vector3(0, EYE_HEIGHT_M, 0), noScene);
+    const controller = createFirstPersonController(noScene, camera, makeInput(), Vector3.Zero(), () => []);
+    const session = createWorldSession({
+      engine,
+      input: makeInput(),
+      noWorld: { scene: noScene, camera, controller },
+      sandboxLoader: async () => {
+        throw new Error('no sandbox in this test');
+      },
+      openRendezvous: () => silentSocket(),
+      syncChunkLoader: async () => ({
+        ...real,
+        createWorldsyncSession: (deps: Parameters<typeof real.createWorldsyncSession>[0]) => {
+          caught = deps;
+          return real.createWorldsyncSession(deps);
+        },
+      }),
+    });
+    await session.loadWorld(worldUrl);
+    await session.syncIdle();
+    return caught;
+  };
+
+  it('a public world refuses a member’s avatar on the visitor’s machine or network, and takes a public one', async () => {
+    const deps = await depsFor(URL_);
+    expect(deps?.avatarAllowed).toBeTypeOf('function');
+    expect(deps!.avatarAllowed!('https://127.0.0.1:8443/me.glb')).toBe(false);
+    expect(deps!.avatarAllowed!('https://192.168.1.1/admin/me.glb')).toBe(false);
+    expect(deps!.avatarAllowed!('https://avatars.example/me.glb')).toBe(true);
+  });
+
+  it('a world on this machine takes a member’s avatar only from its own origin', async () => {
+    const deps = await depsFor('https://localhost:8443/lobby/index.veml');
+    // The world's own origin, in any folder of it.
+    expect(deps!.avatarAllowed!('https://localhost:8443/avatars/me.glb')).toBe(true);
+    // This machine at another port or name: the same address space, and still refused.
+    expect(deps!.avatarAllowed!('https://localhost:9000/me.glb')).toBe(false);
+    expect(deps!.avatarAllowed!('https://127.0.0.1:8443/me.glb')).toBe(false);
+    expect(deps!.avatarAllowed!('http://localhost:8443/me.glb')).toBe(false);
+    // The local network, and public names, one of which resolves to this machine.
+    expect(deps!.avatarAllowed!('https://192.168.1.1/me.glb')).toBe(false);
+    expect(deps!.avatarAllowed!('https://avatars.example/me.glb')).toBe(false);
+    expect(deps!.avatarAllowed!('https://localtest.me:8443/me.glb')).toBe(false);
+    expect(deps!.avatarAllowed!('not an address')).toBe(false);
+  });
+
+  it('a world on the local network takes a member’s avatar only from its own origin', async () => {
+    const deps = await depsFor('https://192.168.1.20/lobby/index.veml');
+    expect(deps!.avatarAllowed!('https://192.168.1.20/avatars/me.glb')).toBe(true);
+    expect(deps!.avatarAllowed!('https://192.168.1.21/me.glb')).toBe(false);
+    expect(deps!.avatarAllowed!('https://192.168.1.20:8443/me.glb')).toBe(false);
+    expect(deps!.avatarAllowed!('https://nas.local/me.glb')).toBe(false);
+    expect(deps!.avatarAllowed!('https://avatars.example/me.glb')).toBe(false);
+  });
+});
+
+describe('a member’s avatar in a world on this machine is fetched with redirects refused', () => {
+  const LOCAL = 'https://localhost:8443/lobby/index.veml';
+  const OWN = 'https://localhost:8443/avatars/bob.glb';
+  /** The session's sync deps, and every request made for anything but the world's document, with its options. */
+  const start = async (worldUrl: string) => {
+    const real = await import('../../src/net/syncChunk');
+    let caught: Parameters<typeof real.createWorldsyncSession>[0] | undefined;
+    const asked: Array<{ url: string; init: RequestInit | undefined }> = [];
+    vi.stubGlobal('fetch', (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === worldUrl) return new Response(WORLD(''), { status: 200, headers: { 'content-type': 'application/xml' } });
+      asked.push({ url, init });
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-length': '3' } });
+    }) as unknown as typeof fetch);
+    const engine = new NullEngine();
+    const noScene = new Scene(engine);
+    const camera = new FreeCamera('noWorldCam', new Vector3(0, EYE_HEIGHT_M, 0), noScene);
+    const controller = createFirstPersonController(noScene, camera, makeInput(), Vector3.Zero(), () => []);
+    const session = createWorldSession({
+      engine,
+      input: makeInput(),
+      noWorld: { scene: noScene, camera, controller },
+      sandboxLoader: async () => {
+        throw new Error('no sandbox in this test');
+      },
+      openRendezvous: () => silentSocket(),
+      syncChunkLoader: async () => ({
+        ...real,
+        createWorldsyncSession: (deps: Parameters<typeof real.createWorldsyncSession>[0]) => {
+          caught = deps;
+          return real.createWorldsyncSession(deps);
+        },
+      }),
+    });
+    await session.loadWorld(worldUrl);
+    await session.syncIdle();
+    return { deps: caught!, asked };
+  };
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+  };
+
+  it('the size check asks with redirects refused, HEAD and GET alike', async () => {
+    const { deps, asked } = await start(LOCAL);
+    expect(deps.avatarAllowed!(OWN)).toBe(true);
+    await deps.avatarFits!(OWN);
+    const forAvatar = asked.filter((a) => a.url === OWN);
+    expect(forAvatar.length).toBeGreaterThan(0);
+    for (const a of forAvatar) expect(a.init?.redirect).toBe('error');
+  });
+
+  it('the model itself is fetched with redirects refused', async () => {
+    const { deps, asked } = await start(LOCAL);
+    expect(deps.avatarAllowed!(OWN)).toBe(true);
+    deps.bridge!.createMirror({ type: 'character', id: 'peer-1', tag: 'Bob', url: OWN, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+    await settle();
+    const forModel = asked.filter((a) => a.url === OWN);
+    expect(forModel.length).toBeGreaterThan(0);
+    for (const a of forModel) expect(a.init?.redirect).toBe('error');
+  });
+
+  it('a public world fetches avatars as it fetches anything else', async () => {
+    const pub = 'https://avatars.example/bob.glb';
+    const { deps, asked } = await start(URL_);
+    expect(deps.avatarAllowed!(pub)).toBe(true);
+    await deps.avatarFits!(pub);
+    for (const a of asked.filter((x) => x.url === pub)) expect(a.init?.redirect).toBeUndefined();
+  });
+});

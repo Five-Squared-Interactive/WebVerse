@@ -13,9 +13,10 @@
  * tried against every step.
  */
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { discoverIssuer, exchangeForPass, finishSignIn, loadShellSignIn, passIssuerFor, readShellSignIn, shellBaseFrom, startSignIn, upstreamToken, PENDING_SIGN_IN } from '../../src/scene/planet/signIn';
-import { planetTokenFor, planetTokenKey, readPlanetEdit, sendEdit, writesVouched, type PlanetEditInfo } from '../../src/scene/planet/planetEdit';
+import { planetTokenFor, planetTokenKey, readPlanetEdit, sendEdit, writesVouched, writesVouchedAs, type PlanetEditInfo } from '../../src/scene/planet/planetEdit';
+import { VOUCHING_MAX_BYTES, VOUCHING_WAIT_MS } from '../../src/net/vouching';
 
 const PASSES = 'https://passes.example';
 const UPSTREAM = 'https://id.example/';
@@ -304,13 +305,45 @@ describe('a hostile planet', () => {
     const hostile = planet({ at: 'https://evil.example/planet.json' });
     expect(hostile.writeOrigin).toBe(PLANET);
     const asked: string[] = [];
-    const vouch = async (u: string) => (asked.push(u), new Response(JSON.stringify({ descriptions: [DESC] })));
-    expect(await writesVouched(hostile, vouch)).toBe(false);
-    expect(await writesVouched(planet(), vouch)).toBe(true);
+    const WORLD = 'https://worlds.example/aurelia/index.veml';
+    const vouch = async (u: string) => (asked.push(u), new Response(JSON.stringify({ descriptions: [DESC], documents: { [DESC]: [WORLD] } })));
+    expect(await writesVouched(hostile, vouch, WORLD)).toBe(false);
+    expect(await writesVouched(planet(), vouch, WORLD)).toBe(true);
     expect(asked[0]).toBe(`${PLANET}/.well-known/planet-writes.json`);
-    expect(await writesVouched(planet(), async () => new Response('nope', { status: 404 }))).toBe(false);
-    expect(await writesVouched(planet(), async () => new Response('not json'))).toBe(false);
-    expect(await writesVouched(planet(), async () => { throw new Error('offline'); })).toBe(false);
+    expect(await writesVouched(planet(), async () => new Response('nope', { status: 404 }), WORLD)).toBe(false);
+    expect(await writesVouched(planet(), async () => new Response('not json'), WORLD)).toBe(false);
+    expect(await writesVouched(planet(), async () => { throw new Error('offline'); }, WORLD)).toBe(false);
+  });
+
+  it('a write origin whose vouching file never arrives, or runs past its size, vouches for nothing', async () => {
+    const WORLD = 'https://worlds.example/aurelia/index.veml';
+    const big = JSON.stringify({ descriptions: [DESC], documents: { [DESC]: [WORLD] }, pad: 'x'.repeat(VOUCHING_MAX_BYTES) });
+    expect(await writesVouchedAs(planet(), async () => new Response(big), WORLD)).toBe('description-unlisted');
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      let settled: unknown = 'waiting';
+      void writesVouchedAs(planet(), (_u, init) => ((signal = init?.signal ?? undefined), new Promise<Response>(() => {})), WORLD).then((v) => (settled = v));
+      await vi.advanceTimersByTimeAsync(VOUCHING_WAIT_MS - 1);
+      expect(settled).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe('description-unlisted');
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cannot have visitors edit an honest planet from another world: the write origin lists the documents its description is for', async () => {
+    // The honest description itself, named by a world that is not the planet's own.
+    const WORLD = 'https://worlds.example/aurelia/index.veml';
+    const vouch = async () => new Response(JSON.stringify({ descriptions: [DESC], documents: { [DESC]: [WORLD] } }));
+    expect(await writesVouched(planet(), vouch, 'https://borrower.example/evil/index.veml')).toBe(false);
+    expect(await writesVouched(planet(), vouch, 'https://worlds.example/aurelia/other.veml')).toBe(false);
+    expect(await writesVouched(planet(), vouch, WORLD)).toBe(true);
+    // A write origin that has not been brought up to date lists no documents, and vouches for none.
+    expect(await writesVouched(planet(), async () => new Response(JSON.stringify({ descriptions: [DESC] })), WORLD)).toBe(false);
+    expect(await writesVouchedAs(planet(), async () => new Response(JSON.stringify({ descriptions: [DESC] })), WORLD)).toBe('document-unlisted');
   });
 
   it('cannot take writes in clear, except on this machine', () => {

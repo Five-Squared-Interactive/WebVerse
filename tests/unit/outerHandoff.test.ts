@@ -22,7 +22,6 @@ import {
   readPending,
   readReturn,
   returnAddress,
-  submitHandover,
   takeKeptWorld,
   withoutReturn,
   type Handover,
@@ -30,6 +29,7 @@ import {
   type KeptStore,
   type TabNotes,
 } from '../../src/outer/handoff';
+import { submitHandover } from '../../src/outer/handoffForm';
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 const VEML = bytes('<veml/>');
@@ -117,6 +117,23 @@ describe('what is handed over', () => {
     expect(JSON.parse(field.manifest!)).toEqual({ files: [{ path: 'index.veml', bytes: VEML.byteLength }, { path: 'assets/model.glb', bytes: 64 }] });
     expect(h.files.map((f) => f.path)).toEqual(['index.veml', 'assets/model.glb']);
     expect(h.files[1]!.bytes).toBe(MODEL);
+  });
+
+  it('names the picture taken of the place, when one of its files is that, just before the list of files', () => {
+    const shot = { path: 'thumbnail.jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 1]) };
+    const h = built({ world: { title: WORLD.title, files: [...WORLD.files, shot] }, picture: true });
+    expect(h.fields.map(([name]) => name)).toEqual(['return_to', 'state', 'name', 'visibility', 'picture', 'manifest']);
+    expect(Object.fromEntries(h.fields).picture).toBe('thumbnail.jpg');
+    expect(h.files.map((f) => f.path)).toEqual(['index.veml', 'assets/model.glb', 'thumbnail.jpg']);
+    // With a ticket, the ticket and the version still come first.
+    expect(built({ world: { title: WORLD.title, files: [...WORLD.files, shot] }, picture: true, ticket: 'tk_1' }).fields.map(([name]) => name).slice(0, 2)).toEqual(['ticket', 'version']);
+  });
+
+  it('names no picture for a place only some people may see, or when the file named is not among the files', () => {
+    const shot = { path: 'thumbnail.jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 1]) };
+    expect(built({ world: { title: WORLD.title, files: [...WORLD.files, shot] }, picture: true, restricted: true }).fields.map(([name]) => name)).not.toContain('picture');
+    expect(built({ picture: true }).fields.map(([name]) => name)).not.toContain('picture');
+    expect(built().fields.map(([name]) => name)).not.toContain('picture');
   });
 
   it('says restricted when the visitor ticked Only People I Allow', () => {

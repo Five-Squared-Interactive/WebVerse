@@ -20,7 +20,7 @@
 // the suite does not depend on that on the runner.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { expect, test, type Frame, type Page } from '@playwright/test';
-import { FRAME_ALLOW, WORLD_FRAME_SANDBOX, barAddress } from '../../src/outer/outerCore';
+import { FRAME_ALLOW, WORLD_FRAME_SANDBOX, barAddress, frameAllowFor } from '../../src/outer/outerCore';
 import { OUTER_STATE_ATTR } from '../../src/outer/outerPage';
 import { FRAME_MESSAGE_TAG, FRAME_MESSAGE_VERSION } from '../../src/frame/frameMessages';
 import { frameSource } from '../../src/frame/frameSource';
@@ -115,13 +115,33 @@ test.describe('a world in its frame', () => {
     // StraightFour with no rights: no origin of its own, WebVerse its host.
     await expect(element).toHaveAttribute('sandbox', WORLD_FRAME_SANDBOX);
     expect(await frame.evaluate(() => self.origin)).toBe('null');
-    await expect(element).toHaveAttribute('allow', FRAME_ALLOW);
+    // The world is served from this machine (127.0.0.1), so its frame may reach this machine, and nothing else.
+    expect(frameAllowFor(WORLD_A)).toBe(`${FRAME_ALLOW}; loopback-network`);
+    await expect(element).toHaveAttribute('allow', frameAllowFor(WORLD_A));
     expect(new URL(frame.url()).origin).toBe(FRAME_ORIGIN);
     expect(await frame.evaluate(() => window.__webverse?.worldState?.loaded)).toBe(true);
     await expect(page.locator('#outer-address')).toHaveValue(barAddress(WORLD_A));
     await address(page, WORLD_A);
     // The frame's host keeps its documents in an agent cluster of their own.
     expect(await frame.evaluate(() => (window as unknown as { originAgentCluster?: boolean }).originAgentCluster)).toBe(true);
+  });
+
+  test('a world on a public address is framed with no leave to reach the visitor\'s machine or network', async ({ page }) => {
+    // A public address, answered by Playwright from the same fixture, so no network is used.
+    const PUBLIC_WORLD = 'https://worlds.e2e.test/fixtures/primitives-only.veml';
+    await page.route('https://worlds.e2e.test/**', async (route) => {
+      const res = await fetch(`${SOURCE_A}${new URL(route.request().url()).pathname}`);
+      await route.fulfill({
+        status: res.status,
+        body: Buffer.from(await res.arrayBuffer()),
+        headers: { 'content-type': res.headers.get('content-type') ?? 'application/octet-stream', 'access-control-allow-origin': '*' },
+      });
+    });
+    await page.goto(outerAt(PUBLIC_WORLD));
+    const element = page.locator('#outer-frame');
+    await expect(element).toHaveCount(1);
+    expect(frameAllowFor(PUBLIC_WORLD)).toBe(FRAME_ALLOW);
+    await expect(element).toHaveAttribute('allow', FRAME_ALLOW);
   });
 
   test('nothing in the frame reaches the page around it', async ({ page, context }) => {

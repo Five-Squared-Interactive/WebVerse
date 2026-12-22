@@ -57,6 +57,12 @@ export interface BeginMessage {
   session: AreaSnapshot;
   /** The world's start document as the host fetched it (startDocument.ts); StraightFour does not fetch it itself. */
   document?: HandedDocument;
+  /** The world's pass, when its host gave one (net/worldPass.ts): sent with that world's own files and room ticket alone. */
+  pass?: string;
+  /** An edit pass for the world's store, when its host gave one (net/editPass.ts): the frame writes with it alone. */
+  editPass?: string;
+  /** The host can ask this world's host for an edit pass (net/editPass.ts): only then does "sign in to edit" ask it. */
+  edits?: true;
 }
 
 /** What StraightFour starts on, from `begin`. */
@@ -70,6 +76,12 @@ export interface StartMessage {
   session: AreaSnapshot;
   /** The world's start document as the host fetched it (startDocument.ts); StraightFour does not fetch it itself. */
   document?: HandedDocument;
+  /** The world's pass, when its host gave one: sent with that world's own files and room ticket alone. */
+  pass?: string;
+  /** An edit pass for the world's store, when its host gave one: the frame writes with it alone. */
+  editPass?: string;
+  /** The host can ask this world's host for an edit pass. */
+  edits?: true;
 }
 
 /** A write StraightFour sends its host: a value, or null to remove the key. */
@@ -116,7 +128,18 @@ function beginOf(data: unknown): BeginMessage | null {
   const d = data as Record<string, unknown>;
   if (d.type !== 'begin' || typeof d.world !== 'string') return null;
   const document = handedDocumentOf(d.document);
-  return { type: 'begin', world: d.world, areas: areasOf(d.areas), session: areasOf(d.session), ...(document ? { document } : {}) };
+  const pass = typeof d.pass === 'string' && d.pass !== '' ? d.pass : undefined;
+  const editPass = typeof d.editPass === 'string' && d.editPass !== '' ? d.editPass : undefined;
+  return {
+    type: 'begin',
+    world: d.world,
+    areas: areasOf(d.areas),
+    session: areasOf(d.session),
+    ...(document ? { document } : {}),
+    ...(pass ? { pass } : {}),
+    ...(editPass ? { editPass } : {}),
+    ...(d.edits === true ? { edits: true as const } : {}),
+  };
 }
 
 /** One area kept in memory, every write also sent to the host. */
@@ -151,6 +174,17 @@ export function portHost(port: HostPort, start: Pick<StartMessage, 'areas' | 'se
 }
 
 /**
+ * A renewed world pass from the host, on the port after `begin`: `{ type: 'pass', pass }`. The world's pass lasts
+ * minutes, and the host renews it while the world is open (net/passKeeping.ts); nothing else on the port is one.
+ */
+export function onPassRenewed(port: HostPort, renewed: (pass: string) => void): void {
+  (port as ReceivedPort).addEventListener('message', (m) => {
+    const d = m.data as { type?: unknown; pass?: unknown } | null;
+    if (d !== null && typeof d === 'object' && d.type === 'pass' && typeof d.pass === 'string' && d.pass !== '') renewed(d.pass);
+  });
+}
+
+/**
  * Start under a host: post `ready` with the secret to the parent, take the one
  * port the parent hands over, and resolve with the host and the start once
  * `begin` comes on that port with the world. A message from anyone else, or
@@ -172,7 +206,7 @@ export function startHosted(o: {
         const begin = beginOf(m.data);
         if (!begin) return;
         port.removeEventListener('message', onBegin);
-        const start: StartMessage = { type: 'start', world: begin.world, areas: begin.areas, session: begin.session, ...(begin.document ? { document: begin.document } : {}) };
+        const start: StartMessage = { type: 'start', world: begin.world, areas: begin.areas, session: begin.session, ...(begin.document ? { document: begin.document } : {}), ...(begin.pass ? { pass: begin.pass } : {}), ...(begin.editPass ? { editPass: begin.editPass } : {}), ...(begin.edits ? { edits: true as const } : {}) };
         resolve({ host: portHost(port, start), start, port });
       };
       port.addEventListener('message', onBegin);

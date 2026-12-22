@@ -68,7 +68,7 @@ export interface BoundStraightFour {
 }
 
 /** What StraightFour is to open, and its start document as the host is fetching it. */
-export type HostedStart = Pick<StartMessage, 'world'> & { document?: Promise<HandedDocument> };
+export type HostedStart = Pick<StartMessage, 'world'> & { document?: Promise<HandedDocument>; pass?: string; editPass?: string; edits?: true };
 
 /** The element's window as the host posts the start to it. */
 export interface StraightFourWindow {
@@ -120,7 +120,7 @@ export function bindStraightFour(o: {
     const start = given;
     const send = (document: HandedDocument | undefined): void => {
       if (done || port === null) return;
-      const message: BeginMessage = { type: 'begin', world: start.world, ...areasNow(), ...(document ? { document } : {}) };
+      const message: BeginMessage = { type: 'begin', world: start.world, ...areasNow(), ...(document ? { document } : {}), ...(start.pass ? { pass: start.pass } : {}), ...(start.editPass ? { editPass: start.editPass } : {}), ...(start.edits ? { edits: true as const } : {}) };
       port.postMessage(message);
       started = true;
     };

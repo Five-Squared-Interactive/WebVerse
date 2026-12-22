@@ -56,6 +56,14 @@
 #webverse-feedback[data-webverse-feedback-state='error'] {
   display: none !important;
 }
+/* The client's first word as it starts ("Loading…" and its spinner). The
+   outer page says what is opening, with its line of light, in the same
+   middle of the window, until this page has its own word on the load: the
+   two were drawn over each other. The ground stays; its word on the load
+   from then on is shown. */
+#webverse-feedback[data-webverse-feedback-state='splash'] > * {
+  visibility: hidden !important;
+}
 [data-webverse-menu-button] {
   top: 20px !important;
   left: 20px !important;
@@ -156,6 +164,16 @@
   overflow-x: hidden;
   overflow-y: auto;
 }
+/* A world's question for the visitor is asked at the bottom centre on the
+   client's own page. Here that is under the outer page's bar, and above the
+   bar is its cue to click the world: the question sits above both. It stops
+   short of the outer page's message at the top centre, scrolling inside if
+   it is long, and is never so short that a row's buttons cannot be reached. */
+[data-webverse-consent] {
+  bottom: 164px !important;
+  max-height: max(130px, calc(100dvh - 326px)) !important;
+  overflow-y: auto;
+}
 /* With a mouse on a window wide enough, the settings are set two to a row,
    a name beside each control. One to a row, as the client has them, they
    are taller than a laptop's window and scrolled. The lines that are not a
@@ -178,6 +196,18 @@
   [data-webverse-menu] > button,
   [data-webverse-menu] > label:has(input) {
     grid-column: 1 / -1;
+  }
+}
+/* There the outer page's bar floats along the bottom, where the client puts its editing: the dock and the
+   "Sign in to edit" notice sit above the bar, as the card for a file does, and the Build panel, centred, stops
+   short of it. On a narrow window or with a finger the bar is at the top, and they keep their own places. */
+@media (min-width: 721px) and (pointer: fine) {
+  [data-placements-dock],
+  [data-placements-sign-in] {
+    bottom: 92px !important;
+  }
+  [data-build-panel] {
+    max-height: calc(100dvh - 184px) !important;
   }
 }
 @media (prefers-color-scheme: light) {
@@ -206,6 +236,15 @@
   [data-webverse-import] {
     bottom: 12px !important;
     max-height: calc(100dvh - 136px);
+  }
+  /* The cue may take two lines here, and the outer page's message is under its bar. */
+  [data-webverse-consent] {
+    bottom: 184px !important;
+    max-height: max(130px, calc(100dvh - 408px)) !important;
+  }
+  /* The Build panel, centred, starts below the bar and ends as far above the bottom. */
+  [data-build-panel] {
+    max-height: calc(100dvh - 164px) !important;
   }
   [data-webverse-xr-button] {
     top: 82px !important;

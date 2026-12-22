@@ -196,7 +196,7 @@ describe('a tab not signed in signs in first, in a popup, then publishes', () =>
     await until(() => popup.length === 1);
     const held = JSON.parse(pending.getItem(PENDING_SIGN_IN)!) as { state: string };
     p.returned('https://shell.example', { type: 'sign-in:return', code: null, state: held.state, error: 'access_denied' });
-    await expect(publishing).rejects.toThrow(/cancelled/);
+    await expect(publishing).rejects.toThrow(/canceled/);
     expect(service.seen.some((s) => s.url.startsWith(ENDPOINT))).toBe(false);
   });
 

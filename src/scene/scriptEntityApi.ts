@@ -51,14 +51,20 @@ import { SpotLight } from '@babylonjs/core/Lights/spotLight';
 import type { VemlLiteProceduralSky, VemlEnvironmentMap } from '../veml/documentModel';
 import type { Light } from '@babylonjs/core/Lights/light';
 import type { Scene } from '@babylonjs/core/scene';
-import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
+import type { TargetCamera } from '@babylonjs/core/Cameras/targetCamera';
 import { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { StandardMaterial } from '../engine/shaderImports';
 import type { EntityRegistry, RegisteredEntity } from './entityRegistry';
 import { createPrimitiveMesh } from './primitives';
+import { softenHighlight } from './environment/defaultLook';
+import { DEFAULT_KEY_NAME } from './environment/defaultLighting';
 import { applyLightColor, createLightEntity, DEFAULT_SPOT_ANGLE_DEG, lightColorSourceOf } from './lightEntity';
 import type { ShadowRig } from './shadows';
 import type { PhysicsRig } from './physics/physics';
+import type { WorldCameras } from './cameras/worldCameras';
+import type { WorldMarks } from './marks/marks';
+import type { HtmlPages } from './htmlPages';
+import { fieldOfViewDegrees } from './view/viewCamera';
 import {
   createCanvasFrame,
   createTextPlane,
@@ -111,8 +117,11 @@ import type {
   Vec2Like,
   SkyOptionsSpec,
   EnvironmentMapOptionsSpec,
+  SerializableValue,
 } from '../sandbox/sandboxTypes';
 import type { NetMirrorSpec } from '../net/mirrorBridge';
+import { createGamepadGate, type GamepadState } from '../input/gamepad';
+import { placeInWorld, positionInWorld, rotationInWorld, scenePoint, sceneRotation, turnInWorld, worldDirection, worldPoint, worldRotation, type WorldFrame } from './worldFrame';
 
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
@@ -134,7 +143,7 @@ export interface ScriptSoundHost {
 export interface ScriptEntityApiDeps {
   scene: Scene;
   registry: EntityRegistry;
-  camera: FreeCamera;
+  camera: TargetCamera;
   controller: FirstPersonController;
   /** The world's own URL (with its query) — the `World.GetQueryParam` source. */
   worldUrl: string;
@@ -182,6 +191,23 @@ export interface ScriptEntityApiDeps {
   shadows?: ShadowRig;
   /** The world's physics rig: bodies for Physical entities, loaded on first demand. */
   physics?: PhysicsRig;
+  /** The world's own cameras (script-interface §6.2); absent, `Camera.Create` answers null. */
+  worldCameras?: WorldCameras;
+  /** The world's lines, points and labels (script-interface §10); absent where the document does not declare the profile. */
+  worldMarks?: WorldMarks;
+  /** The main view's vertical field of view in force, in degrees (a headset's while presenting). */
+  fieldOfView?: () => number;
+  /** Send `data` to an html entity's page (script-interface §7); false where the entity has none. */
+  htmlPost?: (id: string, data: SerializableValue) => boolean;
+  /** The pages a script makes and moves (script-interface §7.1); absent, none is made. */
+  htmlPages?: HtmlPages;
+  /**
+   * The node whose own axes are the world's, in a world whose scene is kept about the visitor (a world with
+   * planets). A script's positions and rotations are the world's, in and out. Absent or null: the scene's are.
+   */
+  worldFrame?: WorldFrame;
+  /** Test seam: fetches the code-split dimmer the first time an entity is given less than all of the sun's light. */
+  sunlightLoader?: () => Promise<Pick<typeof import('./sunlightChunk'), 'createSunlightShares'>>;
 }
 
 // --- plain-data coercion (the serializable boundary already delivered plain objects) ---
@@ -229,8 +255,10 @@ function colorToHex(c: { r: number; g: number; b: number; a: number }): string {
 }
 
 export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost {
+  const frame = (): TransformNode | null => deps.worldFrame?.() ?? null;
   const { scene, registry, camera, controller, worldUrl } = deps;
   const gltfChunkLoader = deps.gltfChunkLoader ?? defaultGltfChunkLoader;
+  const gamepadGate = createGamepadGate();
   // Per-world highlight state (side map, GC'd with the host). Not part of the
   // core op set (position/rotation/scale/visibility/parent/delete) — a minimal
   // best-effort emissive tint on StandardMaterial meshes; tracked as a boolean.
@@ -240,6 +268,18 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
   // never reaches it: the setter validates via a switch first). GC'd with the
   // host (a fresh host per world).
   const interactionStates = new Map<string, string>();
+  // The share of the sun's direct light each entity was given (script interface §2.2), by entity id: only those a
+  // script set. The dimmer that draws them loads the first time one is below 1, so a world that dims nothing loads
+  // nothing and adds nothing to a frame.
+  const sunlight = new Map<string, number>();
+  let dimmer: Promise<unknown> | undefined;
+  /** Each entity given a share that is still in the world, with its node. */
+  function* sunlightShares(): Iterable<readonly [TransformNode, number]> {
+    for (const [id, share] of sunlight) {
+      const node = registry.get(id)?.rootNode;
+      if (node && !node.isDisposed()) yield [node, share];
+    }
+  }
   // Warn ONCE that InteractionState.Physical degrades (v4 has no physics
   // engine; characters are kinematic); the corpus still renders.
   // The per-entity TEXT record (id → { entity, texture }) for `text`
@@ -513,6 +553,7 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
   /** Build the StandardMaterial for a primitive from a script `Color`. */
   const materialFromColor = (name: string, color: ColorLike | undefined): StandardMaterial => {
     const mat = new StandardMaterial(name, scene);
+    softenHighlight(mat, scene);
     if (color) {
       mat.diffuseColor = new Color3(
         Number.isFinite(color.r) ? color.r : 0.5,
@@ -560,6 +601,18 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       max = max === null ? box.maximumWorld.clone() : Vector3.Maximize(max, box.maximumWorld);
     }
     return min && max ? max.subtract(min) : new Vector3(1, 1, 1);
+  };
+
+  /** A plane showing the picture a script names, its address read against the world's and its bytes fetched under the world's rules. */
+  const imagePlane = (raw: string, tag: string): ReturnType<typeof createImagePlane> => {
+    let resolved = raw;
+    try {
+      resolved = new URL(raw, worldUrl).href;
+    } catch {
+      resolved = raw;
+    }
+    const synth: VemlImageEntity = { type: 'image', tag, imageFile: raw ? { raw, resolved } : undefined, children: [], placementSockets: [] };
+    return createImagePlane(synth, scene);
   };
 
   const resolveParent = (parentId: string | null | undefined): TransformNode | null => {
@@ -615,7 +668,12 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
   /** Generations come from ONE counter, so a stale load can never match a later load's number by coincidence. */
   let loadSeq = 0;
   /** Abandon whatever load is in flight for `id`; true when there was one. The map holds only CURRENT loads. */
-  const abandonLoad = (id: string): boolean => loading.delete(id);
+  const abandonLoad = (id: string): boolean => {
+    waiting.delete(id);
+    return loading.delete(id);
+  };
+  /** How to tell the create whose model is on its way that the model will not appear, by id. */
+  const waiting = new Map<string, (message: string) => void>();
 
   const loadGlbEntity = (
     id: string,
@@ -629,9 +687,11 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
   ): void => {
     const gen = (loadSeq += 1);
     loading.set(id, gen);
+    // The same channel a model that fails to load uses: the error callback, or onLoaded where there is none.
+    waiting.set(id, (message) => (onError ? onError(message) : onLoaded?.()));
     const current = (): boolean => loading.get(id) === gen;
     const settle = (): void => {
-      if (current()) loading.delete(id);
+      if (current()) abandonLoad(id);
     };
     void (async (): Promise<void> => {
       try {
@@ -709,13 +769,22 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       onError?: (message: string) => void,
     ): string {
       const id = mintId(spec.id);
+      // A create takes its id from whatever had it. An entity already loaded is replaced by the registry, which
+      // says so. A script's own model still on its way is replaced here: it will never appear, so its create is
+      // told as one whose model failed to load is, and the console names the id. A peer's mirror is not the
+      // script's, and its create is told nothing.
+      const lost = mirrorIds.has(id) ? undefined : waiting.get(id);
       // A LOCAL author (re)claims this id: it is no longer a peer
       // mirror. This closes the PRE-CLAIM isolation hole — if a peer pre-claimed
       // this id as a mirror, the mirror node is overwritten below and the id drops
       // out of the mirror-authority set, so a peer can no longer move/delete it.
       // (createMirror re-adds the id AFTER this, for the genuine-mirror path.)
       mirrorIds.delete(id);
-      abandonLoad(id); // an older glb still loading for this id is nobody's now
+      if (abandonLoad(id) && lost) {
+        const message = `the id '${id}' was given to a new entity while this one's model was still loading: it was replaced and will not appear`;
+        log.warn(`[webverse] script create: ${message}`);
+        lost(message);
+      }
       const tag = typeof spec.tag === 'string' && spec.tag.length > 0 ? spec.tag : id;
       const kind = spec.kind;
       const parentNode = resolveParent(spec.parentId);
@@ -857,23 +926,7 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       if (kind === 'image') {
         // Resolve the image path against the world URL (relative to the world);
         // a malformed URL falls back to the raw string.
-        const raw = typeof spec.imageFile === 'string' ? spec.imageFile : '';
-        let resolved = raw;
-        if (raw.length > 0) {
-          try {
-            resolved = new URL(raw, worldUrl).href;
-          } catch {
-            resolved = raw;
-          }
-        }
-        const synth: VemlImageEntity = {
-          type: 'image',
-          tag,
-          imageFile: raw.length > 0 ? { raw, resolved } : undefined,
-          children: [],
-          placementSockets: [],
-        };
-        const build = createImagePlane(synth, scene);
+        const build = imagePlane(typeof spec.imageFile === 'string' ? spec.imageFile : '', tag);
         placeUiChild(build.mesh, uiChildTransform(spec), siblingIndexOf(spec.parentId));
         build.mesh.parent = parentNode;
         build.mesh.setEnabled(false); // SPAWN HIDDEN
@@ -1049,15 +1102,15 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       const node = rootOf(id);
       if (!node) return null;
       node.computeWorldMatrix(true);
-      return toVec3Like(local ? node.position : node.getAbsolutePosition());
+      return toVec3Like(local ? node.position : positionInWorld(frame(), node));
     },
     setPosition(id: string, pos: Vec3Like, local: boolean): boolean {
       const node = rootOf(id);
       if (!node) return false;
       if (deps.mayMove?.(id) === false) return false;
       const v = vec3(pos);
-      if (local || !node.parent) node.position.copyFrom(v);
-      else node.setAbsolutePosition(v);
+      if (local) node.position.copyFrom(v);
+      else placeInWorld(frame(), node, v);
       node.computeWorldMatrix(true);
       return true;
     },
@@ -1068,22 +1121,16 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       if (local) {
         return toQuatLike(node.rotationQuaternion ?? Quaternion.FromEulerVector(node.rotation));
       }
-      return toQuatLike(node.absoluteRotationQuaternion);
+      return toQuatLike(rotationInWorld(frame(), node));
     },
     setRotation(id: string, rot: QuatLike, local: boolean): boolean {
       const node = rootOf(id);
       if (!node) return false;
       if (deps.mayMove?.(id) === false) return false;
       const q = quat(rot);
-      if (local || !node.parent) {
-        node.rotationQuaternion = q;
-      } else {
-        // World rotation on a parented node: local = parentWorld^-1 * world.
-        const parent = node.parent as TransformNode;
-        parent.computeWorldMatrix(true);
-        const parentInv = Quaternion.Inverse(parent.absoluteRotationQuaternion);
-        node.rotationQuaternion = parentInv.multiply(q);
-      }
+      // The world's rotation on a parented node: its own is its parent's undone, then the world's (worldFrame.ts).
+      if (local) node.rotationQuaternion = q;
+      else turnInWorld(frame(), node, q);
       node.computeWorldMatrix(true);
       return true;
     },
@@ -1111,7 +1158,7 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       const node = rootOf(id);
       if (!node) return null;
       node.computeWorldMatrix(true);
-      const rot = node.absoluteRotationQuaternion;
+      const rot = rotationInWorld(frame(), node);
       const fwd = new Vector3(0, 0, 1);
       fwd.rotateByQuaternionToRef(rot, fwd);
       const rgt = new Vector3(1, 0, 0);
@@ -1119,7 +1166,7 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       const up = new Vector3(0, 1, 0);
       up.rotateByQuaternionToRef(rot, up);
       return {
-        position: toVec3Like(node.getAbsolutePosition()),
+        position: toVec3Like(positionInWorld(frame(), node)),
         rotation: toQuatLike(rot),
         scale: toVec3Like(node.scaling),
         forward: toVec3Like(fwd),
@@ -1175,7 +1222,7 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       node.computeWorldMatrix(true);
       const q = local
         ? node.rotationQuaternion ?? Quaternion.FromEulerVector(node.rotation)
-        : node.absoluteRotationQuaternion;
+        : rotationInWorld(frame(), node);
       const e = q.toEulerAngles();
       return { x: e.x * RAD_TO_DEG, y: e.y * RAD_TO_DEG, z: e.z * RAD_TO_DEG };
     },
@@ -1188,14 +1235,8 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       if (deps.mayMove?.(id) === false) return false;
       const e = vec3(euler, 0);
       const q = Quaternion.FromEulerAngles(e.x * DEG_TO_RAD, e.y * DEG_TO_RAD, e.z * DEG_TO_RAD);
-      if (local || !node.parent) {
-        node.rotationQuaternion = q;
-      } else {
-        const parent = node.parent as TransformNode;
-        parent.computeWorldMatrix(true);
-        const parentInv = Quaternion.Inverse(parent.absoluteRotationQuaternion);
-        node.rotationQuaternion = parentInv.multiply(q);
-      }
+      if (local) node.rotationQuaternion = q;
+      else turnInWorld(frame(), node, q);
       node.computeWorldMatrix(true);
       return true;
     },
@@ -1300,6 +1341,7 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
         labelById.get(e.id)?.dispose(false, true); // the name plane, its material and texture
         labelById.delete(e.id);
         interactionStates.delete(e.id); // drop the interaction-state record
+        sunlight.delete(e.id);
         bodyProps.delete(e.id);
         deps.physics?.remove(e.id); // and its body
         textRecords.delete(e.id); // drop the text/input glyph record
@@ -1330,7 +1372,7 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
     },
 
     cameraGetPosition(_local: boolean): Vec3Like | null {
-      return toVec3Like(camera.position);
+      return toVec3Like(worldPoint(frame(), camera.position));
     },
     cameraSetPosition(pos: Vec3Like, _local: boolean): boolean {
       const v = vec3(pos);
@@ -1347,19 +1389,21 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
         return true;
       }
       // The Camera "position" is the EYE (= feet + EYE_HEIGHT_M); teleport the
-      // FEET so the camera lands at `pos` (the controller's teleport idiom).
-      controller.teleportFeet(new Vector3(v.x, v.y - EYE_HEIGHT_M, v.z));
+      // FEET so the camera lands at `pos` (the controller's teleport idiom). The place is the world's; the feet are
+      // a body's height under it by the scene's up, which is the visitor's.
+      const eye = scenePoint(frame(), v);
+      controller.teleportFeet(new Vector3(eye.x, eye.y - EYE_HEIGHT_M, eye.z));
       return true;
     },
     cameraGetRotation(_local: boolean): QuatLike | null {
-      // Camera orientation from the controller's yaw/pitch (Babylon FreeCamera
+      // Camera orientation from the controller's yaw/pitch (Babylon TargetCamera
       // rotation = (pitch, yaw, roll)).
       return toQuatLike(
-        Quaternion.RotationYawPitchRoll(camera.rotation.y, camera.rotation.x, camera.rotation.z),
+        worldRotation(frame(), Quaternion.RotationYawPitchRoll(camera.rotation.y, camera.rotation.x, camera.rotation.z)),
       );
     },
     cameraSetRotation(rot: QuatLike, _local: boolean): boolean {
-      const q = quat(rot);
+      const q = sceneRotation(frame(), quat(rot));
       // Feed yaw/pitch back into the controller (a direct camera.rotation write
       // is reverted by syncCamera). LH Y-up: forward = quat·(0,0,1); yaw =
       // atan2(fwd.x, fwd.z), pitch = asin(-fwd.y). Do NOT improvise handedness.
@@ -1368,9 +1412,41 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       const yaw = Math.atan2(fwd.x, fwd.z);
       const clampedY = Math.max(-1, Math.min(1, -fwd.y));
       const pitch = Math.asin(clampedY);
-      controller.setOrientation(yaw, pitch);
+      // The whole rotation, its turn about the way it faces included (yaw, pitch, roll order, as the camera's).
+      const roll = q.toEulerAngles().z;
+      controller.setOrientation(yaw, pitch, roll);
       return true;
     },
+    cameraGetFieldOfView(): number | null {
+      return deps.fieldOfView ? deps.fieldOfView() : fieldOfViewDegrees(camera);
+    },
+    worldCameraCreate(options: SerializableValue): string | null {
+      return deps.worldCameras?.create(options) ?? null;
+    },
+    worldCameraAll(): string[] {
+      return deps.worldCameras?.all() ?? [];
+    },
+    worldCameraCall(id: string, method: string, args: readonly SerializableValue[]): SerializableValue {
+      if (!deps.worldCameras) return null;
+      return deps.worldCameras.call(String(id), String(method), args) as SerializableValue;
+    },
+    markCreate(kind: string, options: SerializableValue): string | null | undefined {
+      return deps.worldMarks?.create(kind, options);
+    },
+    markCall(id: string, method: string, args: readonly SerializableValue[]): boolean {
+      return deps.worldMarks?.call(id, method, args) ?? false;
+    },
+    worldCameraCapture(id: string, options: SerializableValue) {
+      return deps.worldCameras?.capture(id, options) ?? null;
+    },
+    htmlPostMessage(id: string, data: SerializableValue): boolean {
+      return deps.htmlPost ? deps.htmlPost(String(id), data) : false;
+    },
+    htmlCreate: (options: SerializableValue): string | null => deps.htmlPages?.create(options) ?? null,
+    htmlSetScreen: (id: string, rect: SerializableValue): boolean => deps.htmlPages?.setScreen(String(id), rect) ?? false,
+    htmlGetScreen: (id: string): SerializableValue => deps.htmlPages?.getScreen(String(id)) ?? null,
+    htmlTakeNextPress: (id: string, done: (at: SerializableValue) => void): boolean => deps.htmlPages?.takeNextPress(String(id), (at) => done(at ? { x: at.x, y: at.y } : null)) ?? false,
+    htmlLeaveNextPress: (id: string): boolean => deps.htmlPages?.leaveNextPress(String(id)) ?? false,
 
     // ==================== CAMERA & RIG FOLLOWERS ====================
     // See the state block above + sandboxTypes `EntityApiHost` doc. Handle-as-id:
@@ -1826,6 +1902,17 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       registry.invalidateCaches(); // a hidden↔shown node changes walkable membership
       return true;
     },
+    imageTexture(file: string) {
+      // The picture alone: the plane and its material are made by the one loader every image goes through, and let go.
+      const made = imagePlane(file, '');
+      made.mesh.dispose();
+      made.material.dispose();
+      return made.texture ?? null;
+    },
+    entityModel(id: string) {
+      const root = rootOf(id);
+      return root ? { root, entityRoots: () => registry.all().map((e) => e.rootNode) } : null;
+    },
     entityGetSoundNames(id: string): string[] {
       const node = rootOf(id);
       return node && deps.sound ? deps.sound.names(node) : [];
@@ -1884,6 +1971,23 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       // A static body goes while not solid and comes back with it.
       if (state === 'static') giveBody(id, entry);
       return true;
+    },
+    entitySetSunlight(id: string, share: number): boolean {
+      const entry = registry.get(id);
+      if (!entry || entry.isDisposed() || !Number.isFinite(share)) return false;
+      const held = Math.min(1, Math.max(0, share));
+      sunlight.set(id, held);
+      if (held < 1 && !dimmer) {
+        dimmer = (deps.sunlightLoader ?? (() => import('./sunlightChunk')))()
+          .then((m) => m.createSunlightShares(scene, sunlightShares, (l) => l.name === DEFAULT_KEY_NAME))
+          .catch((err) => log.warn('[webverse] script SetSunlight: the dimmer did not load:', err));
+      }
+      return true;
+    },
+    entityGetSunlight(id: string): number | null {
+      const entry = registry.get(id);
+      if (!entry || entry.isDisposed()) return null;
+      return sunlight.get(id) ?? 1;
     },
     entityGetInteractionState(id: string): string | null {
       const entry = registry.get(id);
@@ -1965,6 +2069,12 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
     inputIsVR(): boolean {
       return deps.scriptInput?.isVR() === true;
     },
+    // GetGamepad: read only when asked, and held back until a press in this world (the gate is this world's own).
+    inputGetGamepad(index: number): GamepadState | null {
+      const read = deps.scriptInput?.getGamepad;
+      if (typeof read !== 'function') return null;
+      return gamepadGate.pass(index, read.call(deps.scriptInput, index));
+    },
     // GetPointerRaycast — the CROSSHAIR ray (camera forward; v4 has ONE pointer —
     // the script API's direction/pointerIndex args are accepted-but-ignored)
     // + the REUSED pickEntity over the SAME candidate set
@@ -2003,11 +2113,14 @@ export function createScriptEntityApi(deps: ScriptEntityApiDeps): EntityApiHost 
       if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !Number.isFinite(point.z)) {
         return null; // a degenerate ray never yields a valid hit
       }
+      // Told in the world's coordinates, as every place a script is told: the normal is a direction, so it is turned
+      // and not shifted.
+      const f = frame();
       return {
         entity: pick.id,
-        hitPoint: { x: point.x, y: point.y, z: point.z },
-        hitPointNormal: { x: nx, y: ny, z: nz },
-        origin: { x: origin.x, y: origin.y, z: origin.z },
+        hitPoint: toVec3Like(worldPoint(f, point)),
+        hitPointNormal: toVec3Like(worldDirection(f, new Vector3(nx, ny, nz))),
+        origin: toVec3Like(worldPoint(f, origin)),
       };
     },
   };

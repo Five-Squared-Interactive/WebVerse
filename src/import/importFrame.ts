@@ -13,8 +13,8 @@
  * client page that lists no other origin, and the only worlds there are the
  * ones made or handed over here.
  *
- * It listens for two messages (importHandoff.ts), from the page around it
- * and no other window:
+ * It listens for two kinds of hand-over (importHandoff.ts), from the page
+ * around it and no other window:
  *
  *  - model files, as they came off the visitor's computer. It converts
  *    them with the converter any client page uses, shows the world, and
@@ -22,6 +22,14 @@
  *    or publish them.
  *  - a world already built (Blender's, which is converted elsewhere). It
  *    only shows it.
+ *
+ * And, for the choices that make a model a place (placeChoices.ts), the
+ * same model files again with the converter options chosen, which it
+ * converts and hands back as before while keeping the visitor where they
+ * stood, and the question of where the visitor is, which it answers. And
+ * the question for a picture of the view the visitor has, asked as the
+ * place is given an address, which it answers with the picture or with
+ * none (pictureAsk.ts).
  *
  * Either way the files go into this origin's own store, the import worker
  * answers for them, and the world is loaded by address as any world is. It
@@ -40,6 +48,8 @@ import { reportFileDrags, reportWalking, type WalkingDocument } from '../frame/f
 import { isImmersiveVrSupported } from '../xr/xrSupport';
 import { classifyImport } from './importFiles';
 import { importHandoff, readImportHandoff, readImportModels, type HandoffFile, type ImportHandoff, type ModelFile } from './importHandoff';
+import { isPictureAsk, pictureAnswer } from './pictureAsk';
+import { hasPlace, isPoseAsk, poseAnswer, readPlaceRequest, type PlaceRequest, type Pose } from './placeChoices';
 import type { VemlParseResult } from '../veml/parser';
 
 /** The `<meta name>` by which a page says it shows worlds it is handed. */
@@ -63,17 +73,73 @@ export interface ImportFrameWindow {
 export interface ImportFrameDeps {
   loadWorld(url: string): Promise<VemlParseResult>;
   clearWorld(): void;
+  /** Where the visitor is in the world on show, and how to put them back there; without it, neither is known. */
+  pose?: VisitorPose;
+  /** The view the visitor has, as a picture's bytes; null when there is none to take. Without it, none is ever given. */
+  picture?: () => Promise<Uint8Array | null>;
+}
+
+/** The visitor's place in the world this page shows. */
+export interface VisitorPose {
+  /** Their feet and the way they face; null when no world is open. */
+  read(): Pose | null;
+  /** Put them there, facing that way. */
+  put(pose: Pose): void;
+}
+
+/** The slice of the client's page surface (`window.__webverse`, main.ts) a visitor's pose is read and set through. */
+interface PoseSurface {
+  ready?: boolean;
+  feetPosition: { x: number; y: number; z: number };
+  yaw: number;
+  pitch: number;
+  teleportFeet(x: number, y: number, z: number): void;
+  setLook(yawRad: number, pitchRad: number): void;
+}
+
+/**
+ * The visitor's pose through the surface the client refreshes every frame.
+ * It is read rather than handed in so that StraightFour's first paint gains
+ * nothing for it. A pose is put two frames after it is asked for, so the
+ * surface is the newly opened world's and not the one it replaced.
+ */
+export function visitorPose(win: { __webverse?: unknown; requestAnimationFrame(fn: () => void): number }): VisitorPose {
+  const surface = (): PoseSurface | null => {
+    const s = win.__webverse as PoseSurface | undefined;
+    return s && s.ready !== false && s.feetPosition && typeof s.teleportFeet === 'function' ? s : null;
+  };
+  return {
+    read: () => {
+      const s = surface();
+      if (s === null) return null;
+      const pose = { x: s.feetPosition.x, y: s.feetPosition.y, z: s.feetPosition.z, yawDeg: (s.yaw * 180) / Math.PI };
+      return [pose.x, pose.y, pose.z, pose.yawDeg].every(Number.isFinite) ? pose : null;
+    },
+    put: (pose) =>
+      void win.requestAnimationFrame(() =>
+        win.requestAnimationFrame(() => {
+          const s = surface();
+          if (s === null) return;
+          s.teleportFeet(pose.x, pose.y, pose.z);
+          s.setLook((pose.yawDeg * Math.PI) / 180, s.pitch);
+        }),
+      ),
+  };
 }
 
 /** Puts a world's files where this page can load them by address, and gives the address of its document. */
 export type StageFiles = (files: readonly HandoffFile[]) => Promise<string>;
 
+/** A rebuild's options, name and Blender output, as the frame read them (placeChoices.ts). */
+export type ConvertRequest = PlaceRequest;
+
 /**
  * Converts model files and shows the world. Calls `handBack` once with the
  * world and whether it opened here; a model that could not be converted
- * resolves without calling it.
+ * resolves without calling it. `request`: the visitor's choices, for a world
+ * made again with them.
  */
-export type ConvertModels = (models: readonly ModelFile[], handBack: (world: ImportHandoff, shown: boolean) => void) => Promise<void>;
+export type ConvertModels = (models: readonly ModelFile[], handBack: (world: ImportHandoff, shown: boolean) => void, request?: ConvertRequest) => Promise<void>;
 
 /** Staging through the import worker and this origin's cache, forgetting whatever an earlier world left. */
 export function stageInBrowser(win: Window): StageFiles {
@@ -90,12 +156,17 @@ export function stageInBrowser(win: Window): StageFiles {
  * `deps.stage`, where given, keeps the built world (memoryStage.ts under a host); else the import server does.
  */
 export function convertInBrowser(doc: Document, deps: ImportFrameDeps & { stage?: (files: ReadonlyArray<{ path: string; bytes: Uint8Array }>) => Promise<string> }): ConvertModels {
-  return async (models, handBack) => {
+  return async (models, handBack, request) => {
     const { runImport } = await import('./importMode');
-    await runImport(doc, models, {
-      ...deps,
-      handBack: (world, shown) => handBack({ title: world.title, files: world.files.map((f) => ({ path: f.path, bytes: f.bytes })) }, shown),
-    });
+    await runImport(
+      doc,
+      models,
+      {
+        ...deps,
+        handBack: (world, shown) => handBack({ title: world.title, files: world.files.map((f) => ({ path: f.path, bytes: f.bytes })) }, shown),
+      },
+      request,
+    );
   };
 }
 
@@ -169,18 +240,28 @@ export function mountImportFrame(
       if (mine === turn) tell('failed');
     }
   };
-  /** Convert model files, show the world, and hand its files back. */
-  const make = async (models: readonly ModelFile[], mine: number): Promise<void> => {
+  /**
+   * Convert model files, show the world, and hand its files back. A rebuild
+   * (`request`) keeps the visitor where they stood in the world it replaces.
+   */
+  const make = async (models: readonly ModelFile[], mine: number, request?: ConvertRequest): Promise<void> => {
     let handed = false;
+    // A rebuild that keeps the view leaves the visitor where they are, untouched: nothing was reloaded under them.
+    const stood = request && !request.keepView ? (deps.pose?.read() ?? null) : null;
     try {
-      // Blender's converter needs a page of its own; nothing here can run it.
-      if (classifyImport(models).kind !== 'blend') {
-        await convert(models, (world, shown) => {
-          if (mine !== turn || handed) return;
-          handed = true;
-          handBack(importHandoff(world.title, world.files));
-          tell(shown ? 'opened' : 'failed');
-        });
+      // Blender's converter needs a page of its own; nothing here can run it. What Blender already wrote needs no Blender.
+      if (classifyImport(models).kind !== 'blend' || request?.blender) {
+        await convert(
+          models,
+          (world, shown) => {
+            if (mine !== turn || handed) return;
+            handed = true;
+            if (shown && stood !== null) deps.pose?.put(stood);
+            handBack(importHandoff(world.title, world.files));
+            tell(shown ? 'opened' : 'failed');
+          },
+          request,
+        );
       }
     } catch {
       // Told below, like any model that did not become a world.
@@ -189,12 +270,27 @@ export function mountImportFrame(
   };
 
   const take = (data: unknown): void => {
+    // Where the visitor is: asked by the page around this one for Start here, and answered at once.
+    if (isPoseAsk(data)) {
+      handBack(poseAnswer(deps.pose?.read() ?? null));
+      return;
+    }
+    // A picture of the view, asked as the place is handed to a service: answered with one or with none, always.
+    if (isPictureAsk(data)) {
+      const none = (): void => handBack(pictureAnswer(null));
+      if (!deps.picture) none();
+      else void deps.picture().then((picture) => handBack(pictureAnswer(picture)), none);
+      return;
+    }
     const world = readImportHandoff(data);
     const models = world === null ? readImportModels(data) : null;
     if (world === null && models === null) return;
+    // Models with the visitor's choices are a rebuild; choices that do not read as a page's are no rebuild at all.
+    const request = models !== null && hasPlace(data) ? readPlaceRequest(data) : undefined;
+    if (request === null) return;
     // A later file replaces an earlier one still being opened.
     const mine = (turn += 1);
-    void (world !== null ? show(world, mine) : make(models!, mine));
+    void (world !== null ? show(world, mine) : make(models!, mine, request));
   };
   let stopped = false;
   if (hostPort) {

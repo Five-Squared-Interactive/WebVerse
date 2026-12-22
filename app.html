@@ -43,9 +43,15 @@
          statement of its script puts a second policy in this head that
          lets a form go only to the services named here and the ones this
          visitor added (src/outer/narrowPolicy.ts). The browser enforces
-         both. The page asks nobody but itself for anything, with a
-         service or without. Scripts, workers, styles and fonts stay this
-         page's own.
+         both. The page asks a hand-over service nothing, with one or
+         without. Beyond its own files and a world's, it sends a count of
+         the worlds opened in it, only when the build names where counts go
+         (WEBVERSE_COUNT, a webverse-count meta beside the frames domain;
+         src/outer/visitCount.ts), and it asks for the file of each service
+         the build names, after a world is in (WEBVERSE_SERVICES, a
+         webverse-services meta; src/outer/serviceFile.ts): words and links,
+         which it shows as text and never runs. Scripts, workers, styles
+         and fonts stay this page's own.
 
          The value may name several services, each with what the menu is
          to call it: "Harbor=https://a.example/handoff; Other=https://

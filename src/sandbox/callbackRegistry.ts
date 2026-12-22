@@ -36,6 +36,10 @@ export const CALLBACK_REGISTRY_BOOTSTRAP = `
 (function () {
   var store = Object.create(null);
   var nextId = 1;
+  // Taken once, before any world script runs, so that what the host calls cannot be slowed by a world rewriting them.
+  var parseJson = JSON.parse;
+  var isArray = Array.isArray;
+  var reflectApply = Reflect.apply;
   globalThis.__cb = {
     store: function (fn) {
       // A named-global-string callback (the legacy World API convention) resolves to
@@ -53,23 +57,26 @@ export const CALLBACK_REGISTRY_BOOTSTRAP = `
       return id;
     },
     resume: function (id, argsJson) {
-      // Own-property guard: a wire id must never resolve to a prototype member.
-      if (!Object.prototype.hasOwnProperty.call(store, id)) {
+      // Own-property guard: a wire id must never resolve to a prototype member. The store has no prototype, so \`in\`
+      // sees only its own keys. Here and below nothing is looked up that a script could have replaced since the
+      // bootstrap ran (a world may rewrite Object.prototype.hasOwnProperty, JSON.parse or Function.prototype.apply):
+      // the host calls this, and only the world's own callback should spend the world's time.
+      if (!(id in store)) {
         return;
       }
       var fn = store[id];
       var args = [];
       if (typeof argsJson === 'string' && argsJson.length > 0) {
         try {
-          var parsed = JSON.parse(argsJson);
-          if (Array.isArray(parsed)) {
+          var parsed = parseJson(argsJson);
+          if (isArray(parsed)) {
             args = parsed;
           }
         } catch (e) {
           args = [];
         }
       }
-      var ret = fn.apply(undefined, args);
+      var ret = reflectApply(fn, undefined, args);
       // A callback (timer / onLoaded / CallAsynchronously) may be an
       // ASYNC function whose returned promise REJECTS later; that rejection would
       // otherwise be dropped silently (no host rejection tracker in emscripten-core
@@ -86,9 +93,9 @@ export const CALLBACK_REGISTRY_BOOTSTRAP = `
       return ret;
     },
     release: function (id) {
-      if (Object.prototype.hasOwnProperty.call(store, id)) {
-        delete store[id];
-      }
+      // The host calls this, often while a script's deadline runs and sometimes after it. It looks up nothing a script
+      // can change: the store has no prototype, so deleting a key it lacks does nothing.
+      delete store[id];
     },
     // The count of live stored callbacks, so a test can prove that a
     // re-registered message callback does NOT leak store entries over N

@@ -45,6 +45,7 @@ import { StandardMaterial, Texture, DynamicTexture } from '../engine/shaderImpor
 import { fetchedUrl, isHeld } from '../net/worldRequests';
 import { log } from '../logging/runtimeLog';
 import { parseVemlColor } from './primitives';
+import { SHELL_INTERFACE_MASK } from './cameras/cameraLayers';
 import { estimateTextWidthPx, NAME_LABEL, nameLabelLayout, paintNameLabel, type LabelContext, type NameLabelLayout } from './nameLabel';
 
 /** DynamicTexture backing-canvas resolution for a text plane (modest). */
@@ -188,6 +189,8 @@ export function createNameLabelPlane(
   }
   const layout = nameLabelLayout(width);
   const mesh = CreatePlane(`label:${id}`, { size: 1 }, scene);
+  // A name over a head is the shell's, so a world's own camera never draws it.
+  mesh.layerMask = SHELL_INTERFACE_MASK;
   mesh.scaling.set(layout.planeW, layout.planeH, 1);
   const texture = new DynamicTexture(`label:${id}:tex`, { width: layout.texW, height: layout.texH }, scene, true);
   texture.hasAlpha = true;

@@ -41,6 +41,13 @@ export interface ClientHints {
   avatarUrl(): string | undefined;
   /** The touch buttons the world wants, with chat dropped when chat is off. Fly still needs `modes` (the caller's). */
   touchButtons(): TouchButton[];
+  /** `controls.pointer` is `world`: the shell neither captures the pointer nor turns the view with the mouse. */
+  worldHasPointer(): boolean;
+  /**
+   * The shell's planet zoom takes the wheel: `planet.zoom` is on, the world has not taken the pointer, and the world
+   * does not bind `zoom` itself (`worldBindsZoom`): a world that binds it has the wheel to itself.
+   */
+  planetWheelZoom(worldBindsZoom?: boolean): boolean;
   /** Plain readers for the features. */
   flag(name: HintName): boolean;
   shown(name: HintName): boolean;
@@ -69,6 +76,8 @@ export function createClientHints(options: ClientHintsOptions = {}): ClientHints
   return {
     get: (name) => (isHintName(name) ? read(name) : null),
     set(name, value) {
+      // Where a world's placements live is a fact about the world, not a hint: a script does not change it.
+      if (name === 'placements.src') return false;
       const check = validateHint(name, String(value));
       if (!check.ok || !isHintName(name)) return false;
       world.set(name, check.value);
@@ -99,6 +108,9 @@ export function createClientHints(options: ClientHintsOptions = {}): ClientHints
       const chatOn = read('chat.enabled') === 'true';
       return list.split(/\s+/).filter((t): t is TouchButton => (t === 'jump' || t === 'fly' || (t === 'chat' && chatOn)));
     },
+    worldHasPointer: () => read('controls.pointer') === 'world',
+    planetWheelZoom: (worldBindsZoom = false) =>
+      !worldBindsZoom && read('planet.zoom') === 'on' && read('controls.pointer') !== 'world',
     flag: (name) => read(name) === 'true',
     shown: (name) => read(name) !== 'hide',
   };

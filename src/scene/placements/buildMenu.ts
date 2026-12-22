@@ -31,6 +31,8 @@ export interface BuildSectionOptions {
   base: () => string;
   /** Whether a picture at this address may be shown: the page asks for it as an image, with that site's cookies. Absent: any. */
   mayShow?: (address: string) => boolean;
+  /** Where to show a picture from, or null for none: a restricted world's are fetched with its pass. Absent: its address. */
+  pictureOf?: (address: string) => Promise<string | null>;
   choose: (ref: string) => void;
   /** The language's shapes offered as items (empty where the world offers none), the colour the next one is placed in, and setting it. */
   shapes?: () => readonly Prefab[];
@@ -118,7 +120,7 @@ export function createBuildSection(doc: Document, o: BuildSectionOptions): Build
   shapesBox.setAttribute('data-build-shapes', '');
   shapesBox.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:13px';
   const colorLabel = doc.createElement('label');
-  colorLabel.textContent = 'Shape colour';
+  colorLabel.textContent = 'Shape color';
   const color = doc.createElement('input');
   color.type = 'color';
   color.setAttribute('data-build-color', '');
@@ -271,8 +273,9 @@ export function createBuildSection(doc: Document, o: BuildSectionOptions): Build
     cell.title = label;
     if (picture && o.mayShow?.(picture) !== false) {
       const img = doc.createElement('img');
-      img.src = picture;
       img.alt = label;
+      if (o.pictureOf) void o.pictureOf(picture).then((src) => (src === null ? img.remove() : void (img.src = src)));
+      else img.src = picture;
       cell.appendChild(img);
     }
     const name = doc.createElement('span');

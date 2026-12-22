@@ -32,7 +32,7 @@
  * extents), relocate the player so the content is framed — the "world authored
  * far from origin with no spawn" rescue (some worlds sit ~1500 units
  * off-origin and read as blank without it). Auto-frame relocates the
- * PLAYER (the FreeCamera is the player's eye) — it is NOT a per-frame
+ * PLAYER (the camera is the player's eye) — it is NOT a per-frame
  * follower. It NEVER overrides an authored spawn (it is not a spawn
  * validator).
  *

@@ -15,7 +15,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findForbidden, outerScripts, OUTER_WORKERS } from '../../tooling/check-outer-bundle.mjs';
+import { findForbidden, firstPaintProblems, firstPaintScripts, outerScripts, OUTER_FIRST_PAINT_GZIP_BYTES, OUTER_WORKERS, ROOT_ZONE_MARKER } from '../../tooling/check-outer-bundle.mjs';
 import { entryNarrowsFirst, policyProblems, withHandoffService } from '../../tooling/outer-page.mjs';
 
 const narrowsFirst = entryNarrowsFirst as (source: string) => boolean;
@@ -276,9 +276,18 @@ describe('the built outer page', () => {
     expect(problems(readFileSync(join(dist, 'app.html'), 'utf8'))).toEqual([]);
   });
 
-  it.skipIf(!built)('carries no sign-in: nothing it can load redeems a code or sends a pass', () => {
+  // One file signs a visitor in, for a world whose store names its own pass issuer (src/outer/ownerSignIn.ts). It
+  // is fetched when a world's frame asks and is no part of what the page starts with; nothing else redeems a code.
+  it.skipIf(!built)('carries no sign-in but in the one file a frame’s ask fetches: nothing else it can load redeems a code or sends a pass', () => {
     const read: Read = (path) => (existsSync(join(dist, path)) ? readFileSync(join(dist, path), 'utf8') : undefined);
-    for (const path of scripts(read, 'app.html', OUTER_WORKERS)) {
+    const SIGNS_IN = /^outer-assets\/ownerSignIn-[\w-]+\.js$/;
+    const all = scripts(read, 'app.html', OUTER_WORKERS);
+    expect(all.filter((path) => SIGNS_IN.test(path))).toHaveLength(1);
+    expect(firstPaintScripts(read, 'app.html').filter((path: string) => SIGNS_IN.test(path))).toEqual([]);
+    const held = all.filter((path) => !SIGNS_IN.test(path));
+    // What asks a world's host for an edit pass is a file of its own, and is read like the rest.
+    expect(held.filter((path) => /^outer-assets\/editPassStart-[\w-]+\.js$/.test(path))).toHaveLength(1);
+    for (const path of held) {
       expect(read(path), path).not.toMatch(/code_verifier|access_token|Bearer |authorization_endpoint/);
     }
   });
@@ -287,5 +296,100 @@ describe('the built outer page', () => {
     const read: Read = (path) => (existsSync(join(dist, path)) ? readFileSync(join(dist, path), 'utf8') : undefined);
     const found = scripts(read, 'app.html', OUTER_WORKERS).flatMap((path) => forbidden(read(path) ?? '').map((what) => `${path}: ${what}`));
     expect(found).toEqual([]);
+  });
+});
+
+describe('firstPaintScripts and firstPaintProblems: what the outer page downloads before any world', () => {
+  const firstPaint = firstPaintScripts as (read: Read, page?: string) => string[];
+  const paintProblems = firstPaintProblems as (read: Read, page?: string) => string[];
+  const files: Record<string, string> = {
+    'app.html':
+      '<script type="module" src="./outer-assets/app-1.js"></script><link rel="modulepreload" href="./outer-assets/shared-6.js">',
+    'outer-assets/app-1.js': 'import{a}from"./core-2.js";import"./side-7.js";const p=()=>import("./lazy-3.js");export{p}from"./re-8.js"',
+    'outer-assets/core-2.js': 'export const a=1',
+    'outer-assets/side-7.js': 'console.log(1)',
+    'outer-assets/re-8.js': 'export const p=2',
+    'outer-assets/shared-6.js': 'export{}',
+    'outer-assets/lazy-3.js': `const z=new Set("${ROOT_ZONE_MARKER} abbvie abc".split(" "))`,
+  };
+  const read: Read = (path) => files[path];
+
+  it('follows what the page names and what those import statically, not what they import later', () => {
+    expect(firstPaint(read).sort()).toEqual(
+      ['outer-assets/app-1.js', 'outer-assets/core-2.js', 'outer-assets/re-8.js', 'outer-assets/shared-6.js', 'outer-assets/side-7.js'].sort(),
+    );
+  });
+
+  it('finds nothing wrong when the list of domains is in a script loaded later, and the scripts are small', () => {
+    expect(paintProblems(read)).toEqual([]);
+  });
+
+  it('names a first-paint script that carries the list of domains', () => {
+    const withList: Read = (path) => (path === 'outer-assets/core-2.js' ? `export const a=new Set("${ROOT_ZONE_MARKER} x".split(" "))` : files[path]);
+    const found = paintProblems(withList);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatch(/core-2\.js/);
+  });
+
+  it('names a first paint larger than the limit, compressed', () => {
+    // Random letters compress only to about five bits each, so twice the limit in letters is well over it.
+    let seed = 1;
+    const noise = Array.from({ length: OUTER_FIRST_PAINT_GZIP_BYTES * 2 }, () => {
+      // xorshift32: 32-bit integer steps, exact in JavaScript numbers.
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return String.fromCharCode(97 + ((seed >>> 0) % 26));
+    }).join('');
+    const big: Read = (path) => (path === 'outer-assets/side-7.js' ? `console.log("${noise}")` : files[path]);
+    const found = paintProblems(big);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatch(/compressed/);
+  });
+
+  it('the limit is set, and below what the page weighed with the list of domains in it', () => {
+    expect(OUTER_FIRST_PAINT_GZIP_BYTES).toBeGreaterThan(0);
+    expect(OUTER_FIRST_PAINT_GZIP_BYTES).toBeLessThan(35_730);
+  });
+});
+
+describe('the list of domains a count is judged by is not on the outer page’s first paint', () => {
+  /** Every source file `entry` reaches by a static import, as paths under src/. */
+  const staticGraph = (entry: string): string[] => {
+    const src = join(__dirname, '../../src');
+    const seen = new Set<string>();
+    const walk = (rel: string): void => {
+      if (seen.has(rel)) return;
+      const path = join(src, rel);
+      if (!existsSync(path)) return;
+      seen.add(rel);
+      const text = readFileSync(path, 'utf8');
+      // Static imports and re-exports; a type-only import brings no code, and import() is a later download.
+      for (const m of text.matchAll(/^(?:import|export)(?!\s+type\b)[^;'"]*?(?:from\s*)?['"](\.{1,2}\/[^'"]+)['"]/gm)) {
+        const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+        const parts = [...(dir ? dir.split('/') : []), ...m[1]!.split('/')];
+        const out: string[] = [];
+        for (const p of parts) {
+          if (p === '..') out.pop();
+          else if (p !== '.') out.push(p);
+        }
+        const base = out.join('/');
+        walk(base.endsWith('.ts') ? base : `${base}.ts`);
+      }
+    };
+    walk(entry);
+    return [...seen];
+  };
+
+  it('the outer page reaches visitCount statically, and publicHost only by a later import', () => {
+    const graph = staticGraph('outer/outerMain.ts');
+    expect(graph).toContain('outer/outerPage.ts');
+    expect(graph).toContain('outer/visitCount.ts');
+    expect(graph).not.toContain('outer/publicHost.ts');
+    expect(readFileSync(join(__dirname, '../../src/outer/outerPage.ts'), 'utf8')).toMatch(/import\(\s*['"]\.\/publicHost['"]\s*\)/);
+  });
+
+  it('publicHost carries the marker the build check looks for', () => {
+    expect(readFileSync(join(__dirname, '../../src/outer/publicHost.ts'), 'utf8')).toContain(ROOT_ZONE_MARKER);
   });
 });

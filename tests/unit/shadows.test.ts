@@ -32,6 +32,7 @@ import {
   createShadowRig,
   DEFAULT_SHADOW_MAP_SIZE,
   SHADOW_MAP_SIZE_MAX,
+  PLAIN_SUN_BIAS,
   type ShadowRig,
 } from '../../src/scene/shadows';
 
@@ -73,6 +74,134 @@ describe('shadow rig', () => {
     expect(report.generators[0]).toMatchObject({ tag: 'sun', casters: 1 });
     expect(['cascaded', 'directional']).toContain(report.generators[0]!.kind);
     expect(report.mapSize).toBe(DEFAULT_SHADOW_MAP_SIZE);
+  });
+
+  it('1b — under the default look a mesh drawn unlit neither casts nor receives; otherwise it casts as it always has', async () => {
+    const scene = makeScene();
+    const rig = rigFor(scene);
+    const { StandardMaterial } = await import('../../src/engine/shaderImports');
+    const painted = CreateBox('painted-wall', {}, scene);
+    const material = new StandardMaterial('painted', scene);
+    material.disableLighting = true;
+    painted.material = material;
+    const crate = CreateBox('crate', {}, scene);
+    rig.setDefaultLook(true);
+    rig.track([painted, crate]);
+    const sun = new DirectionalLight('light:sun', new Vector3(-1, -2, -1), scene);
+    await rig.attach(sun, 'sun');
+    const list = (): readonly unknown[] => {
+      rig.report(); // applies the casters
+      return sun.getShadowGenerator()!.getShadowMap()!.renderList!;
+    };
+    expect(list()).toContain(crate);
+    expect(list()).not.toContain(painted);
+    expect(painted.receiveShadows).toBe(false);
+    // The default look stands down: the painted wall casts and receives, as in any world with a look of its own.
+    rig.setDefaultLook(false);
+    expect(list()).toContain(painted);
+    expect(painted.receiveShadows).toBe(true);
+  });
+
+  it('1b2 — a world with a look of its own: its unlit meshes cast (the rig default)', async () => {
+    const scene = makeScene();
+    const rig = rigFor(scene);
+    const { StandardMaterial } = await import('../../src/engine/shaderImports');
+    const painted = CreateBox('painted-wall', {}, scene);
+    const material = new StandardMaterial('painted', scene);
+    material.disableLighting = true;
+    painted.material = material;
+    rig.track([painted]);
+    const sun = new DirectionalLight('light:sun', new Vector3(-1, -2, -1), scene);
+    await rig.attach(sun, 'sun');
+    rig.report();
+    expect(sun.getShadowGenerator()!.getShadowMap()!.renderList).toContain(painted);
+  });
+
+  it("1c — a light the author did not ask about is declined quietly; spot lights from models cast one per world", async () => {
+    const scene = makeScene();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const rig = rigFor(scene, 0);
+    const shellSun = new DirectionalLight('defaultSun', new Vector3(-1, -2, -1), scene);
+    await rig.attach(shellSun, 'default-sun', { quiet: true });
+    expect(rig.report().declined.map((d) => d.tag)).toEqual(['default-sun']);
+    expect(warn).not.toHaveBeenCalled();
+    // Shadows on again: the shell's sun gets its generator, still without a word.
+    await rig.setMapSize(1024);
+    expect(shellSun.getShadowGenerator()).not.toBeNull();
+
+    const a = new SpotLight('a', new Vector3(0, 5, 0), new Vector3(0, -1, 0), 1, 1, scene);
+    const b = new SpotLight('b', new Vector3(3, 5, 0), new Vector3(0, -1, 0), 1, 1, scene);
+    await rig.attach(a, 'a', { fromAsset: true, quiet: true });
+    await rig.attach(b, 'b', { fromAsset: true, quiet: true });
+    expect(a.getShadowGenerator()).not.toBeNull();
+    expect(b.getShadowGenerator()).toBeNull();
+    expect(rig.report().declined.map((d) => d.tag)).toEqual(['b']);
+    expect(warn).not.toHaveBeenCalled();
+    // The first model spot removed, the next one offered casts.
+    a.dispose();
+    await rig.attach(b, 'b', { fromAsset: true, quiet: true });
+    expect(b.getShadowGenerator()).not.toBeNull();
+  });
+
+  it('1e — a spot light keeps its shadow on its caster at 5, 7 and 10 meters, ranged or not, at every map size', async () => {
+    const { SPOT_SHADOW_GAP_M, spotShadowGap } = await chunk();
+    for (const mapSize of [512, 1024, 2048]) {
+      for (const range of [12, Number.MAX_VALUE]) {
+        const scene = makeScene();
+        const rig = rigFor(scene, mapSize);
+        rig.track([CreateBox('box', {}, scene)]);
+        const spot = new SpotLight('light:lamp', new Vector3(0, 10, 0), new Vector3(0, -1, 0), 1, 1, scene);
+        spot.range = range;
+        await rig.attach(spot, 'lamp');
+        const generator = spot.getShadowGenerator() as ShadowGenerator;
+        const near = spot.getDepthMinZ(scene.activeCamera!);
+        const far = spot.getDepthMaxZ(scene.activeCamera!);
+        expect(far).toBeGreaterThanOrEqual(Math.min(range, 10));
+        for (const distance of [5, 7, 10]) {
+          const gap = spotShadowGap(generator.bias, near, far, distance);
+          expect(gap, `range ${range}, map ${mapSize}, ${distance} m`).toBeGreaterThan(0);
+          expect(gap, `range ${range}, map ${mapSize}, ${distance} m`).toBeLessThanOrEqual(SPOT_SHADOW_GAP_M + 1e-6);
+        }
+        // A directional light's bias moves with the map; the spot's does not.
+        const before = generator.bias;
+        await rig.setMapSize(mapSize === 512 ? 1024 : 512);
+        expect(generator.bias).toBe(before);
+      }
+    }
+  });
+
+  it('1d — under the default look the bias grows as the map shrinks, so a floor the sun meets at a slant does not shade itself in stripes', async () => {
+    const scene = makeScene();
+    const rig = rigFor(scene, 512);
+    rig.setDefaultLook(true);
+    rig.track([CreateBox('floor', {}, scene)]);
+    const sun = new DirectionalLight('light:sun', new Vector3(-1, -2, -1), scene);
+    await rig.attach(sun, 'sun');
+    const generator = sun.getShadowGenerator() as ShadowGenerator;
+    const atHalf = generator.bias;
+    await rig.setMapSize(1024);
+    expect(atHalf).toBeCloseTo(generator.bias * 2, 6);
+    await rig.setMapSize(2048);
+    expect(generator.bias).toBeGreaterThan(0);
+    expect(generator.bias).toBeLessThanOrEqual(atHalf / 2);
+    // The default look stands down: the sun's bias is a world's own sun's, which at this size is the plain one.
+    rig.setDefaultLook(false);
+    expect(generator.bias).toBe(PLAIN_SUN_BIAS);
+  });
+
+  it("1d2 — a world's own sun keeps its bias at the default map size and above, and below it the bias grows with the texels, as the default sun's does", async () => {
+    const scene = makeScene();
+    const rig = rigFor(scene, 512);
+    rig.track([CreateBox('floor', {}, scene)]);
+    const sun = new DirectionalLight('light:sun', new Vector3(-1, -2, -1), scene);
+    await rig.attach(sun, 'sun');
+    const generator = sun.getShadowGenerator() as ShadowGenerator;
+    // Half the map, texels twice as wide: twice the bias, which is the same number of texels.
+    expect(generator.bias).toBeCloseTo(PLAIN_SUN_BIAS * 2, 9);
+    for (const [size, bias] of [[1024, PLAIN_SUN_BIAS], [2048, PLAIN_SUN_BIAS], [512, PLAIN_SUN_BIAS * 2], [256, PLAIN_SUN_BIAS * 4]] as const) {
+      await rig.setMapSize(size);
+      expect(generator.bias, `at ${size}`).toBeCloseTo(bias, 9);
+    }
   });
 
   it('2 — nothing attached: no generator and the chunk is never loaded', async () => {
@@ -176,6 +305,50 @@ describe('shadow rig', () => {
     expect(rig.report().declined).toEqual([{ tag: 'moon', reason: expect.stringContaining('sun') }]);
     expect(moon.getShadowGenerator()).toBeNull();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("'moon'"));
+  });
+
+  it('a sun removed while its shadow is still coming gives the slot up at once: the sun offered next casts, unnamed in any warning', async () => {
+    const scene = makeScene();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let arrive: () => void = () => {};
+    const slow = (): Promise<typeof import('../../src/scene/shadowChunk')> =>
+      new Promise((resolve) => {
+        arrive = () => void chunk().then(resolve);
+      });
+    const rig = rigFor(scene, DEFAULT_SHADOW_MAP_SIZE, slow);
+    const shellSun = new DirectionalLight('defaultLightingKey', new Vector3(-1, -2, -1), scene);
+    const first = rig.attach(shellSun, 'default-sun', { quiet: true });
+    shellSun.dispose();
+    const worldSun = new DirectionalLight('light:late-sun', new Vector3(1, -2, 1), scene);
+    const second = rig.attach(worldSun, 'late-sun');
+    arrive();
+    await Promise.all([first, second]);
+    expect(worldSun.getShadowGenerator()).not.toBeNull();
+    expect(rig.report().generators.map((g) => g.tag)).toEqual(['late-sun']);
+    expect(rig.report().declined).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('a light detached gives up its generator, or its place while the generator is still coming', async () => {
+    const scene = makeScene();
+    const rig = rigFor(scene);
+    const sun = new DirectionalLight('defaultLightingKey', new Vector3(-1, -2, -1), scene);
+    await rig.attach(sun, 'default-sun', { quiet: true });
+    expect(sun.getShadowGenerator()).not.toBeNull();
+    rig.detach(sun);
+    expect(rig.report().generators).toEqual([]);
+    // Detached before its generator exists: none is made, and the slot is free for the next sun.
+    const pendingAttach = rig.attach(sun, 'default-sun', { quiet: true });
+    rig.detach(sun);
+    await pendingAttach;
+    expect(rig.report().generators).toEqual([]);
+    const other = new DirectionalLight('light:sun', new Vector3(1, -2, 1), scene);
+    await rig.attach(other, 'sun');
+    expect(rig.report().generators.map((g) => g.tag)).toEqual(['sun']);
+    // Attached again after a detach, the light casts once more.
+    other.dispose();
+    await rig.attach(sun, 'default-sun', { quiet: true });
+    expect(rig.report().generators.map((g) => g.tag)).toEqual(['default-sun']);
   });
 
   it('a sun that is removed gives up the world’s one generator, so the sun that takes its place casts shadows', async () => {

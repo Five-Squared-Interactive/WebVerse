@@ -206,11 +206,12 @@ describe('the view’s look, drawn', () => {
     expect(calls.made).toEqual([]);
   });
 
-  it('blooms as strongly as asked, drawing the scene in high dynamic range so what is brighter than white glows more', async () => {
+  it('blooms as strongly as asked, drawing the scene in high dynamic range so what is brighter than white glows more, its edges kept smooth', async () => {
     const { calls, frames } = rig({ 'view.bloom': '0.6' });
     await frames();
     expect(calls.loads).toEqual(['effects']);
-    expect(calls.made).toEqual([{ what: 'effects', opts: { bloom: true, hdr: true } }]);
+    // The bloom draws the scene into a picture of its own, which the canvas's anti-aliasing never reaches: four samples of its own.
+    expect(calls.made).toEqual([{ what: 'effects', opts: { bloom: true, hdr: true, samples: 4 } }]);
     expect(calls.effects.at(-1)).toMatchObject({ bloom: 0.6, flare: 0 });
   });
 

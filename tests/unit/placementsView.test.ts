@@ -83,7 +83,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-type Rig = { topic?: string; token?: string | null | (() => string | null); vouched?: boolean; snapshot?: unknown; palette?: () => unknown; building?: { snap: boolean; grid: number; rotateStep: number }; scopes?: string[]; picture?: boolean; shapes?: 'auto' | 'none'; arriving?: string | null; worldStyle?: string; ghostOrigin?: 'centre' | 'corner'; touch?: boolean; upstream?: string };
+type Rig = { plugins?: boolean; pluginDocuments?: string[]; told?: () => unknown; editHint?: string; documents?: string[] | 'absent'; topic?: string; token?: string | null | (() => string | null); vouched?: boolean; snapshot?: unknown; palette?: () => unknown; building?: { snap: boolean; grid: number; rotateStep: number }; scopes?: string[]; picture?: boolean; shapes?: 'auto' | 'none'; arriving?: string | null; worldStyle?: string; ghostOrigin?: 'centre' | 'corner'; touch?: boolean; upstream?: string; fromHost?: boolean; pluginStatus?: number; trusted?: boolean; ownerPort?: boolean };
 function rig(o: Rig = {}) {
   const engine = new NullEngine();
   const scene = new Scene(engine);
@@ -95,6 +95,11 @@ function rig(o: Rig = {}) {
   cleanup.push(() => engine.dispose());
 
   const sent: { method: string; url: string; body?: unknown }[] = [];
+  /** Every request that carried a pass. */
+  const withPass: string[] = [];
+  const warned: string[] = [];
+  /** What the view sent under the store's plugins address. */
+  const asked: { method: string; url: string; authorization?: string; body?: unknown }[] = [];
   let snapshots = 0;
   let palettes = 0;
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -103,7 +108,8 @@ function rig(o: Rig = {}) {
     if (url === DESC) {
       const base = o.topic ? { ...described, changes: { ...described.changes, topic: o.topic } } : described;
       const d = o.scopes ? { ...base, edit: { ...base.edit, policy: 'grants', grants: `${STORE}/grants` } } : base;
-      return new Response(JSON.stringify(o.picture ? { ...d, picture: `${STORE}/picture` } : d));
+      const p = o.plugins ? { ...d, plugins: `${STORE}/plugins` } : d;
+      return new Response(JSON.stringify(o.picture ? { ...p, picture: `${STORE}/picture` } : p));
     }
     if (url === `${STORE}/grants`) return new Response(JSON.stringify({ scopes: o.scopes ?? [] }));
     if (url === `${STORE}/entities` && method === 'GET') {
@@ -114,7 +120,16 @@ function rig(o: Rig = {}) {
       palettes += 1;
       return new Response(JSON.stringify(o.palette ? o.palette() : palette));
     }
-    if (url === 'https://wos.example/.well-known/placement-writes.json') return new Response(JSON.stringify({ descriptions: o.vouched === false ? [] : [DESC] }));
+    if (url === 'https://wos.example/.well-known/placement-writes.json') {
+      const documents = o.documents === 'absent' ? {} : { documents: { [DESC]: o.documents ?? [DOC] } };
+      const plugins = o.plugins ? { plugins: { [DESC]: { address: `${STORE}/plugins`, documents: o.pluginDocuments ?? [DOC] } } } : {};
+      return new Response(JSON.stringify({ descriptions: o.vouched === false ? [] : [DESC], ...documents, ...plugins }));
+    }
+    if (new Headers(init?.headers).has('authorization')) withPass.push(url);
+    if (url.startsWith(`${STORE}/plugins/`)) {
+      asked.push({ method, url, authorization: (init?.headers as Record<string, string> | undefined)?.authorization, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+      return new Response(JSON.stringify(url.includes('/topics/') ? (o.told ? o.told() : { n: 0, body: null }) : { said: 'hello' }), { status: url.includes('/topics/') ? 200 : (o.pluginStatus ?? 200) });
+    }
     sent.push({ method, url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
     return new Response(JSON.stringify({ seq: 42, wid: 'w9', precondition: null }), { status: 200 });
   }) as typeof fetch;
@@ -156,9 +171,14 @@ function rig(o: Rig = {}) {
   const offers: StyleOffer[] = [];
   let socket: FakeSocket | undefined;
   let flowChanged: (() => void) | undefined;
+  /** What the view tells its pass flow about the store's vouching: no pass is sought or exchanged before it is true. */
+  let flowVouched: (() => boolean) | undefined;
   /** The visitor's sign-in with the shell's own issuer, as the pass flow holds it; and each one the view reported. */
   let upstream: string | null = o.upstream ?? null;
   const signIns: string[] = [];
+  /** What the view posted on the port its frame was started on, and what the page around it says back. */
+  const posted: Array<Record<string, unknown>> = [];
+  let tellFrame: ((e: { data: unknown }) => void) | undefined;
   const canvas = document.createElement('canvas');
   document.body.appendChild(canvas);
   const view = createPlacementsView({
@@ -167,7 +187,7 @@ function rig(o: Rig = {}) {
     cast: (origin, dir, reach, pick) => castNearest(scene, origin, dir, reach, pick),
     canvas,
     documentUrl: DOC,
-    hint: (name) => ({ 'placements.src': 'placements.json', 'placements.edit': 'auto', 'placements.edit-bar': 'auto', 'placements.edit-keys': 'auto', 'placements.shapes': o.shapes ?? 'auto', 'placements.style': o.worldStyle ?? 'auto' })[name] ?? null,
+    hint: (name) => ({ 'placements.src': 'placements.json', 'placements.edit': o.editHint ?? 'auto', 'placements.edit-bar': 'auto', 'placements.edit-keys': 'auto', 'placements.shapes': o.shapes ?? 'auto', 'placements.style': o.worldStyle ?? 'auto' })[name] ?? null,
     fetchImpl,
     build,
     entity: (id) => {
@@ -176,30 +196,33 @@ function rig(o: Rig = {}) {
     },
     act: (name, data) => acted.push({ name, ...(data as object) }),
     say: (t) => said.push(t),
-    warn: () => {},
+    warn: (name) => void warned.push(name),
     passFlow: (f) => {
+      flowVouched = f.vouched;
       flowChanged = f.changed;
       return {
         token: () => (o.token === undefined ? 'pass' : typeof o.token === 'function' ? o.token() : o.token),
-        trusted: () => true,
+        trusted: () => o.trusted ?? true,
         upstream: () => upstream,
         begin: () => said.push('begin'),
         beginHere: (here: string) => said.push(`begin here ${here}`),
         resume: () => said.push('resume'),
         idle: async () => {},
         dispose: () => {},
+        ...(o.fromHost ? { fromHost: true } : {}),
       };
     },
     signInOnArrival: () => o.arriving ?? null,
     onSignedIn: (token) => void signIns.push(token),
     offerStyles: (offer) => void offers.push(offer),
     touchControls: o.touch ?? false,
+    ...(o.ownerPort ? { ownerPort: { postMessage: (m: unknown) => void posted.push(m as Record<string, unknown>), addEventListener: (_t: 'message', l: (e: { data: unknown }) => void) => void (tellFrame = l) } } : {}),
     openSocket: () => (socket = new FakeSocket()),
     preview,
     ...(o.building ? { building: () => o.building! } : {}),
   });
   cleanup.push(() => view.dispose());
-  return { view, scene, sent, built, acted, said, offers, canvas, groups, ghosts, snapshots: () => snapshots, palettes: () => palettes, socket: () => socket!, signedIn: () => flowChanged?.(), signIns, setUpstream: (t: string | null) => void (upstream = t) };
+  return { posted, pageSays: (data: unknown) => tellFrame?.({ data }), asked, withPass, warned, flowVouched: () => flowVouched?.() ?? false, view, scene, sent, built, acted, said, offers, canvas, groups, ghosts, snapshots: () => snapshots, palettes: () => palettes, socket: () => socket!, signedIn: () => flowChanged?.(), signIns, setUpstream: (t: string | null) => void (upstream = t) };
 }
 
 describe('the placements view', () => {
@@ -322,6 +345,41 @@ describe('the placements view', () => {
     expect((document.querySelector('[data-placements-bar]') as HTMLElement).style.display).toBe('none');
     notice.click();
     expect(r.said).toContain('begin');
+  });
+
+  it('under the WebVerse app, with no pass yet and a store that vouches only for a pass, still shows the notice that asks for one', async () => {
+    const r = rig({ token: null, vouched: false, fromHost: true });
+    await r.view.ready();
+    await r.view.idle();
+    expect(r.view.state()).toMatchObject({ offered: false, reason: 'sign-in' });
+    const notice = document.querySelector<HTMLButtonElement>('[data-placements-sign-in]')!;
+    expect(notice.style.display).toBe('block');
+    expect((document.querySelector('[data-placements-bar]') as HTMLElement).style.display).toBe('none');
+    notice.click();
+    expect(r.said).toContain('begin');
+  });
+
+  it('under the app, a pass that comes back to a store that still does not vouch is said, not left to vanish', async () => {
+    const r = rig({ token: 'pass', vouched: false, fromHost: true });
+    await r.view.ready();
+    await r.view.idle();
+    expect(r.view.state()).toMatchObject({ offered: false, reason: 'not-vouched' });
+    expect(r.said).toContain('This world’s store didn’t accept the edit pass.');
+  });
+
+  it('under the app with no pass yet, nothing is said about the store', async () => {
+    const r = rig({ token: null, vouched: false, fromHost: true });
+    await r.view.ready();
+    await r.view.idle();
+    expect(r.said).not.toContain('This world’s store didn’t accept the edit pass.');
+  });
+
+  it('elsewhere, a store that does not vouch shows no notice', async () => {
+    const r = rig({ token: null, vouched: false });
+    await r.view.ready();
+    await r.view.idle();
+    expect(r.view.state()).toMatchObject({ offered: false, reason: 'not-vouched' });
+    expect(document.querySelector<HTMLButtonElement>('[data-placements-sign-in]')!.style.display).toBe('none');
   });
 });
 
@@ -1128,5 +1186,290 @@ describe('tools a script adds to the dock', () => {
     await r.view.idle();
     expect(r.view.state().offered).toBe(false);
     expect(r.view.addTool('Lights', null, () => {})).toBeNull();
+  });
+});
+
+// A world that names another world's description (a public file) must not edit that world in the visitor's name.
+describe('a world that borrows another world’s description', () => {
+  it('draws the placements, offers no editing, seeks no pass and sends none, and says why', async () => {
+    const r = rig({ documents: ['https://worlds.example/w/another/index.veml'] });
+    await r.view.ready();
+    await r.view.idle();
+    // Reading is sessionless: what is there is drawn.
+    expect(r.built.map((e) => e.tag)).toEqual(['bench-1']);
+    expect(r.view.state()).toMatchObject({ offered: false, reason: 'not-vouched' });
+    // The pass flow is told the store does not vouch, so it neither starts a sign-in nor trades one for a pass.
+    expect(r.flowVouched()).toBe(false);
+    expect(r.said).not.toContain('resume');
+    // Clicking, the default place key, sends nothing.
+    r.scene.render();
+    r.canvas.dispatchEvent(new MouseEvent('mousedown', { button: 0 }));
+    await r.view.idle();
+    expect(r.sent).toEqual([]);
+    expect(r.withPass).toEqual([]);
+    expect(r.warned).toContain('veml:placements:document-not-vouched');
+  });
+
+  it('a store that lists no documents at all is treated the same, and said the same', async () => {
+    const r = rig({ documents: 'absent' });
+    await r.view.ready();
+    await r.view.idle();
+    expect(r.view.state()).toMatchObject({ offered: false, reason: 'not-vouched' });
+    expect(r.flowVouched()).toBe(false);
+    expect(r.withPass).toEqual([]);
+    expect(r.warned).toContain('veml:placements:document-not-vouched');
+  });
+
+  it('under the WebVerse app, a borrowing world is not offered the host’s sign-in either', async () => {
+    const r = rig({ documents: ['https://worlds.example/w/another/index.veml'], fromHost: true, token: null });
+    await r.view.ready();
+    await r.view.idle();
+    expect(r.view.state()).toMatchObject({ offered: false, reason: 'not-vouched' });
+    expect(r.flowVouched()).toBe(false);
+    expect(r.said.filter((x) => x.startsWith('begin'))).toEqual([]);
+  });
+
+  it('a borrowing world that turns editing off gets no pass either: a sign-in that came back is not traded for one', async () => {
+    // With editing off the editor's reason is the hint, not the store. The pass flow must still be told the store
+    // does not vouch, or a sign-in waiting in the tab would be exchanged for the honest world's pass.
+    const lists: Rig['documents'][] = [['https://worlds.example/w/another/index.veml'], 'absent'];
+    for (const documents of lists) {
+      const r = rig({ documents, editHint: 'none' });
+      await r.view.ready();
+      await r.view.idle();
+      expect(r.view.state()).toMatchObject({ offered: false, reason: 'hint-off' });
+      expect(r.flowVouched()).toBe(false);
+      expect(r.said).not.toContain('resume');
+      expect(r.withPass).toEqual([]);
+    }
+    // The same under the WebVerse app, and where the store does not list the description at all.
+    const others: Rig[] = [{ documents: ['https://worlds.example/w/another/index.veml'], fromHost: true, token: null }, { vouched: false }];
+    for (const o of others) {
+      const r = rig({ ...o, editHint: 'none' });
+      await r.view.ready();
+      await r.view.idle();
+      expect(r.flowVouched()).toBe(false);
+      expect(r.said).not.toContain('resume');
+      expect(r.withPass).toEqual([]);
+    }
+  });
+
+  it('the world’s own document with editing off keeps its pass, as before: only the offer is hidden', async () => {
+    const r = rig({ editHint: 'none' });
+    await r.view.ready();
+    await r.view.idle();
+    expect(r.view.state()).toMatchObject({ offered: false, reason: 'hint-off' });
+    expect(r.flowVouched()).toBe(true);
+    expect(r.said).toContain('resume');
+  });
+
+  it('the world’s own document edits as before', async () => {
+    const r = rig();
+    await r.view.ready();
+    await r.view.idle();
+    expect(r.view.state()).toMatchObject({ offered: true });
+    expect(r.flowVouched()).toBe(true);
+    expect(r.warned).toEqual([]);
+  });
+});
+
+// The world's scripts reach the programs its store runs through the view (script interface §11): the view
+// owns the description, the pass and the room, so it is where a request is built and a notice is heard.
+describe('the store’s plugins, through the view', () => {
+  const welcome = { data: encodeFrame({ v: PROTOCOL_VERSION, type: 'session/welcome', body: { session: 'garden-changes', member: 2, epoch: 1, world_seq: 0, snapshot_from: 'x', roster: [] } }) };
+  const notice = (intent: object, seq = 1) => ({ data: encodeFrame({ v: PROTOCOL_VERSION, type: 'op/apply', body: { epoch: 1, seq, path: 'plugins', intent, wid: 'w' } }) });
+  const settle = async () => {
+    for (let i = 0; i < 30; i++) await Promise.resolve();
+  };
+
+  it('has no client until the store was read, and one afterwards', async () => {
+    const r = rig({ plugins: true });
+    expect(r.view.worldos).toBeUndefined();
+    await r.view.ready();
+    expect(r.view.worldos).toBeDefined();
+  });
+
+  it('asks <plugins>/<name>/<verb> with the visitor’s pass', async () => {
+    const r = rig({ plugins: true });
+    await r.view.ready();
+    await r.view.idle();
+    expect(await r.view.worldos!.request('desk', 'echo', { a: 1 })).toEqual({ status: 200, body: { said: 'hello' } });
+    expect(r.asked).toEqual([{ method: 'POST', url: `${STORE}/plugins/desk/echo`, authorization: 'Bearer pass', body: { a: 1 } }]);
+  });
+
+  it('asks with no pass when the visitor holds none', async () => {
+    const r = rig({ plugins: true, token: null });
+    await r.view.ready();
+    await r.view.idle();
+    expect(await r.view.worldos!.request('desk', 'echo', 1)).toEqual({ status: 200, body: { said: 'hello' } });
+    expect(r.asked[0]!.authorization).toBeUndefined();
+  });
+
+  it('answers null, and sends nothing, for a description with no plugins, or one the store does not vouch for', async () => {
+    const none = rig();
+    await none.view.ready();
+    expect(await none.view.worldos!.request('desk', 'echo', 1)).toBeNull();
+    expect(none.asked).toEqual([]);
+    const unvouched = rig({ plugins: true, vouched: false });
+    await unvouched.view.ready();
+    expect(await unvouched.view.worldos!.request('desk', 'echo', 1)).toBeNull();
+    expect(unvouched.asked).toEqual([]);
+  });
+
+  it('sends nothing, pass or no pass, when the store does not list this world’s own document', async () => {
+    // The description is vouched for, and editing is offered as before; its plugins are for another document.
+    const r = rig({ plugins: true, pluginDocuments: ['https://worlds.example/w/another/index.veml'] });
+    await r.view.ready();
+    await r.view.idle();
+    expect(await r.view.worldos!.request('desk', 'echo', 1)).toBeNull();
+    r.view.worldos!.subscribe('desk', 'progress', () => {});
+    await settle();
+    expect(r.asked).toEqual([]);
+  });
+
+  it('a notice at the path plugins naming this world reads the topic, and hands on the store’s body', async () => {
+    let latest = { n: 0, body: null as unknown };
+    const r = rig({ plugins: true, told: () => latest });
+    await r.view.ready();
+    await r.view.idle();
+    const heard: unknown[] = [];
+    r.view.worldos!.subscribe('desk', 'progress', (body, n) => heard.push([body, n]));
+    await settle();
+    const s = r.socket();
+    s.fire('open');
+    s.fire('message', welcome);
+    await r.view.idle();
+    const reads = () => r.asked.filter((a) => a.url === `${STORE}/plugins/desk/topics/progress`).length;
+    expect(reads()).toBe(1);
+    // Read spacing is the client's own; wait it out with real time, which is short.
+    await new Promise((ok) => setTimeout(ok, 550));
+    latest = { n: 9, body: { done: 1 } };
+    // Another world's notice in the same room is not ours.
+    s.fire('message', notice({ description: 'https://worlds.example/w/other/placements.json', plugin: 'desk', plugin_topic: 'progress', n: 9 }, 1));
+    await settle();
+    expect(reads()).toBe(1);
+    s.fire('message', notice({ description: DESC, plugin: 'desk', plugin_topic: 'progress', n: 9, body: 'forged' }, 2));
+    await settle();
+    expect(reads()).toBe(2);
+    expect(heard).toEqual([[{ done: 1 }, 9]]);
+    expect(r.asked.filter((a) => a.url.includes('/topics/')).every((a) => a.authorization === undefined)).toBe(true);
+  });
+
+  it('a world whose notices carry a topic acts on that topic and not on its description', async () => {
+    let latest = { n: 0, body: null as unknown };
+    const r = rig({ plugins: true, topic: 't-5f1c9a', told: () => latest });
+    await r.view.ready();
+    await r.view.idle();
+    const heard: unknown[] = [];
+    r.view.worldos!.subscribe('desk', 'progress', (body, n) => heard.push([body, n]));
+    await settle();
+    const s = r.socket();
+    s.fire('open');
+    s.fire('message', welcome);
+    await new Promise((ok) => setTimeout(ok, 550));
+    latest = { n: 3, body: 'three' };
+    s.fire('message', notice({ description: DESC, plugin: 'desk', plugin_topic: 'progress', n: 3 }, 1));
+    await settle();
+    expect(heard).toEqual([]);
+    s.fire('message', notice({ topic: 't-5f1c9a', plugin: 'desk', plugin_topic: 'progress', n: 3 }, 2));
+    await settle();
+    expect(heard).toEqual([['three', 3]]);
+  });
+
+  it('closing the world lets go of the client', async () => {
+    const r = rig({ plugins: true });
+    await r.view.ready();
+    const client = r.view.worldos!;
+    r.view.dispose();
+    expect(await client.request('desk', 'echo', 1)).toBeNull();
+    expect(client.subscribe('desk', 'progress', () => {})).toBeNull();
+  });
+});
+
+describe('a store refuses a request for want of standing', () => {
+  const offer = (): HTMLElement => document.querySelector<HTMLElement>('[data-placements-sign-in]')!;
+  const open = async (o: Rig) => {
+    const r = rig({ plugins: true, ...o });
+    await r.view.ready();
+    await r.view.idle();
+    return r;
+  };
+
+  it('offers Sign in, with no word of editing, in a world that turns editing off, and a press begins it', async () => {
+    for (const pluginStatus of [401, 403]) {
+      const r = await open({ editHint: 'none', token: null, pluginStatus });
+      expect(offer().style.display).toBe('none');
+      expect(await r.view.worldos!.request('desk', 'arm', 1)).toEqual({ status: pluginStatus, body: { said: 'hello' } });
+      expect([offer().style.display, offer().textContent]).toEqual(['block', 'Sign in']);
+      expect(r.said).not.toContain('begin');
+      offer().click();
+      expect(r.said).toContain('begin');
+      r.view.dispose();
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('never offers it for a pass issuer this WebVerse does not list', async () => {
+    const r = await open({ editHint: 'none', token: null, pluginStatus: 401, trusted: false });
+    await r.view.worldos!.request('desk', 'arm', 1);
+    expect(offer().style.display).toBe('none');
+  });
+
+  it('offers nothing for a request the store took, nor to a visitor who is signed in and still refused', async () => {
+    const taken = await open({ editHint: 'none', token: null });
+    await taken.view.worldos!.request('desk', 'arm', 1);
+    expect(offer().style.display).toBe('none');
+    taken.view.dispose();
+    document.body.innerHTML = '';
+    const signedIn = await open({ editHint: 'none', pluginStatus: 403 });
+    await signedIn.view.worldos!.request('desk', 'arm', 1);
+    expect(offer().style.display).toBe('none');
+  });
+
+  it('still says "to edit" where the world offers editing', async () => {
+    const r = await open({ token: null, pluginStatus: 401 });
+    await r.view.worldos!.request('desk', 'arm', 1);
+    expect([offer().style.display, offer().textContent]).toEqual(['block', 'Sign in to edit this world']);
+  });
+
+  it('does not ask again once the visitor has signed in: the next request the script makes carries the pass', async () => {
+    let pass: string | null = null;
+    const r = await open({ editHint: 'none', token: () => pass, pluginStatus: 401 });
+    await r.view.worldos!.request('desk', 'arm', 1);
+    expect(r.asked).toHaveLength(1);
+    pass = 'pay.sig';
+    r.signedIn();
+    await r.view.idle();
+    expect(offer().style.display).toBe('none');
+    expect(r.asked).toHaveLength(1);
+    await r.view.worldos!.request('desk', 'arm', 2);
+    expect(r.asked.map((a) => a.authorization)).toEqual([undefined, 'Bearer pay.sig']);
+  });
+
+  it('under the WebVerse app, asks the page around the frame once on a refusal, and offers nothing itself: the page asks the visitor', async () => {
+    const r = await open({ editHint: 'none', token: null, pluginStatus: 401, trusted: false, ownerPort: true });
+    expect(r.posted).toEqual([]);
+    await r.view.worldos!.request('desk', 'arm', 1);
+    await r.view.worldos!.request('desk', 'arm', 1);
+    expect(r.posted).toHaveLength(1);
+    const { id, ...rest } = r.posted[0]!;
+    expect(rest).toEqual({ type: 'sign-in', issuer: 'https://id.example/auth/v1', audience: 'shell-client', resource: 'https://wos.example', description: DESC });
+    // Whatever the page says back short of a pass, the frame draws no offer and sends nothing more.
+    r.pageSays({ type: 'sign-in', id, at: 'identity.example' });
+    expect(offer().style.display).toBe('none');
+    offer().click();
+    expect(r.posted).toHaveLength(1);
+    // The pass the page hands back is the one the script's next request carries, to the store's plugins alone.
+    r.pageSays({ type: 'sign-in', id, pass: 'pay.sig' });
+    expect(offer().style.display).toBe('none');
+    await r.view.worldos!.request('desk', 'arm', 2);
+    expect(r.asked.map((a) => [a.url, a.authorization])).toEqual([[`${STORE}/plugins/desk/arm`, undefined], [`${STORE}/plugins/desk/arm`, undefined], [`${STORE}/plugins/desk/arm`, 'Bearer pay.sig']]);
+    expect(r.withPass.every((url) => url.startsWith('https://wos.example/'))).toBe(true);
+  });
+
+  it('under the app, a flow whose pass comes from the world’s host is left as it is', async () => {
+    const r = await open({ editHint: 'none', token: null, pluginStatus: 401, trusted: false, ownerPort: true, fromHost: true });
+    await r.view.worldos!.request('desk', 'arm', 1);
+    expect(r.posted).toEqual([]);
   });
 });

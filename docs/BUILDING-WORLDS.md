@@ -328,7 +328,7 @@ they could unlock yet, so they are never asked about.
 
 Most of what a script does needs nothing declared: finding, moving, showing and
 hiding your world's things, making shapes, lights and sky, actions, timers,
-input, and sending the visitor to another world. Four groups of commands are
+input, and sending the visitor to another world. Six groups of commands are
 listed in `<metadata>` when your script uses them:
 
 ```xml
@@ -343,6 +343,11 @@ listed in `<metadata>` when your script uses them:
 - `view-control`: taking over the visitor's view, with `Camera.SetPosition`,
   `Camera.SetRotation`, `Camera.AttachToEntity` and `PlaceCameraOn`.
 - `shell-tools`: your own buttons in the client's bar (`Dock`), and `Chat`.
+- `world-server`: asking the programs your world's own store runs, and hearing what
+  they tell visitors (`WorldServer`).
+- `files`: offering the visitor a file to save and asking for one of theirs
+  (`File.Save`, `File.Open`), and a camera's `Capture`. Each dialog opens only
+  after the visitor presses something in your world.
 
 Listing one asks the visitor nothing. It tells the client what your world will
 use: the client fetches that part early, once the world is walkable, and a
@@ -452,9 +457,27 @@ the world. A lighter file that fails to load gives way to the full one.
 
 ## Light and shadow
 
-A world with no lights of its own gets the client's default lighting: a soft
-sky light and one sun, enough to see by. To light a world yourself, light it in
-Blender and declare the profile:
+A world that says nothing about how it looks gets the client's default look:
+no light of its own, no environment map, no sky (a panorama or the `sky`
+profile), no planet and none of `hints:view`'s look attributes (`tone`,
+`exposure` and the eye's other settings, `bloom`, `sun-flare`, `sunbeams`,
+`grade`; the detail and camera settings do not count). The default look is a cool sky light
+from above, a darker warm one from the ground, a warm sun part way up the sky
+that casts shadows (so what stands in the world stands on its ground), a soft
+graded environment for shiny surfaces, the tone curve described below, and, on
+the high and ultra tiers, ambient occlusion. If a visitor arrives under a roof,
+the default sun casts no shadow, since the roof would leave the inside in the
+dark; the client looks again as the world's content arrives in its first few
+seconds. A surface drawn unlit (its light painted in) is never a roof, and
+under the default look never casts or takes a shadow.
+
+A world that declares any of those things keeps the view it always had: a
+plain white sky light and sun that cast nothing, a flat grey environment, no
+curve and no occlusion, apart from a curve its `tone` asks for. If a light
+arrives after the world is entered (an included document, a script), the
+default look stands down at once and the world keeps that plain lighting
+alongside its new light. To light a
+world yourself, light it in Blender and declare the profile:
 
 ```xml
 <metadata>
@@ -469,8 +492,11 @@ declares the profile but whose files carry no lights still gets the defaults:
 nobody opens a black world.
 
 The sun in a glb casts shadows onto everything in the world, without being
-asked (glTF has no flag to ask with): one sun per world, so a second sun lights
-but does not shadow, and the log says so. Point and spot lights from a glb cast
+asked (glTF has no flag to ask with): the brightest directional light in a glb
+is its sun, and a dimmer one beside it is a fill that lights without casting.
+One sun per world casts, so a second glb's sun lights but does not shadow, and
+the log says so. The first spot light in a glb casts its shadow too, one such
+spot per world; the rest light without casting. Point lights from a glb cast
 none. A light declared in the document with `cast-shadows` (the older `light`
 entity and the HTML dialect carry it) gets the same: one cascaded shadow for the
 world's directional light and one per spot light. How sharp shadows are is the
@@ -483,6 +509,31 @@ A script can change a light afterwards with `SetLightProperties`: colour,
 intensity, range, a colour temperature in kelvin (2700 is a warm bulb, 6500
 leaves the colour as set, higher is cooler) and, on a spot light, the inner and
 outer cone angles. See `docs/WORLD-API.md`.
+
+### How light is shown
+
+Light can be brighter than the screen's white: a sunlit wall, a strong lamp.
+A tone curve pales the brightest things toward white instead of cutting them
+off there and changing their color. Under the default look the client draws
+lit surfaces through Khronos PBR Neutral, which leaves a surface's color as you
+made it under neutral light and compresses only what would pass white. A
+surface drawn unlit (a glTF material marked `KHR_materials_unlit`, such as a
+wall with its light painted in) and the world's background (its panorama) are
+drawn through no curve, so they show exactly as painted. A world can choose its
+curve with `tone` on `hints:view` (the `client-hints` profile): `neutral`,
+`aces` (more contrast, colors shift as they brighten), `none` (no curve), or
+`auto`, the default look's curve for a world that declares no look and no
+curve for any other. `agx` is reserved: it is drawn with the default look's
+curve, in any world, with a warning.
+Naming a tone is declaring a look, so the rest of the default look stays away:
+
+```xml
+<hints:hints>
+  <hints:view tone="aces"/>
+</hints:hints>
+```
+
+A world's `exposure` is applied to the view after the curve.
 
 ### The sun in the visitor's eyes
 

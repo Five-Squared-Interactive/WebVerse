@@ -1,0 +1,106 @@
+/* Copyright (c) 2019-2026 Five Squared Interactive */
+/* SPDX-License-Identifier: MIT */
+
+/* What a service's file adds to the page (serviceAddons.ts), in the page's own style: the same for every service.
+   Fetched with that part of the page, after a world is in. */
+
+/* The chip in the bar, while the open world is on a service: shaped as the bar's worded buttons are. */
+#outer #outer-service-chip {
+  display: block;
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  max-width: 200px;
+  height: 44px;
+  padding: 0 16px;
+  overflow: hidden;
+  border-radius: 22px;
+  background: var(--chip);
+  color: inherit;
+  font:
+    600 15px/44px Inter,
+    system-ui,
+    sans-serif;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#outer a#outer-service-chip:hover {
+  text-decoration: underline;
+}
+/* Where the bar has no room beside the address, and while the button back to a card is in it, the chip steps out:
+   the Worlds panel and the menu still say where the service is. */
+#outer[data-chip] #outer-service-chip {
+  display: none;
+}
+@media (max-width: 899px), (pointer: coarse) {
+  #outer #outer-service-chip {
+    display: none;
+  }
+}
+
+/* The service's links for a signed-in visitor, under the name they are signed in by: rows of the menu. */
+#outer-service-links {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+#outer #outer-service-links a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* A service's worlds in the Worlds panel: its name, its worlds as the panel's own are shown, the way to the rest. */
+.outer-service-worlds h3 {
+  margin: 16px 0 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.outer-service-worlds p {
+  margin: 12px 0 0;
+  font-size: 15px;
+}
+#outer .outer-service-worlds p a {
+  color: inherit;
+}
+.outer-service-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#outer .outer-service-list button {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 232px;
+  padding: 0;
+  border-radius: 16px;
+  text-align: left;
+}
+.outer-service-list img {
+  box-sizing: border-box;
+  width: 232px;
+  height: 132px;
+  border-radius: 16px;
+  object-fit: cover;
+}
+.outer-service-list button:hover img,
+.outer-service-list button:hover .outer-world-tile {
+  outline: 3px solid var(--primary);
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .outer-service-list {
+    gap: 16px;
+  }
+  #outer .outer-service-list button,
+  .outer-service-list img {
+    width: 100%;
+  }
+  .outer-service-list li {
+    flex: 1 1 140px;
+  }
+}

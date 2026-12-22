@@ -1,0 +1,48 @@
+/* Copyright (c) 2019-2026 Five Squared Interactive */
+/* SPDX-License-Identifier: MIT */
+
+/* The card that asks whether to save a file a place offers (fileHandUp.ts), loaded with it. It uses the page's
+   own colours and buttons. Its backdrop covers the page, over everything else of the page's, so nothing behind
+   the card is pressed while it is up. */
+#outer-file-back {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.45);
+  pointer-events: auto;
+}
+#outer-file-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px 14px;
+  width: min(440px, calc(100% - 24px));
+  padding: 18px 20px;
+  border-radius: 24px;
+  font-size: 16px;
+}
+#outer-file-card p {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#outer-file-name {
+  font-weight: 700;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#outer-file-detail {
+  color: var(--fg-soft);
+  font-size: 14px;
+}
+#outer #outer-file-card .outer-primary {
+  align-self: center;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 22px;
+  font-size: 15px;
+}

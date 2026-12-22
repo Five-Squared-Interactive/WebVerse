@@ -258,8 +258,9 @@ export function startVehicles(deps: VehiclesDeps): Vehicles {
   };
 
   /** One step of driving, inside the driver's seat: the car moves, and the seat goes with it. */
-  const drive = (s: CarState, dt: number): { feet: Vector3; turnRad: number } => {
-    const axes = deps.input.moveAxes();
+  const drive = (s: CarState, dt: number, stick?: { forward: number; strafe: number }): { feet: Vector3; turnRad: number } => {
+    // In a headset the driver's stick is handed in; on a screen it is the visitor's move input.
+    const axes = stick ?? deps.input.moveAxes();
     const f = Math.max(-1, Math.min(1, axes.forward || 0));
     const st = Math.max(-1, Math.min(1, axes.strafe || 0));
     const top = s.car.spec.speed;
@@ -298,7 +299,7 @@ export function startVehicles(deps: VehiclesDeps): Vehicles {
     driven = s;
     speed = 0;
     yaw = yawOf(s.car.node);
-    deps.controller.setSeat((dt) => (driven === s && !disposed ? drive(s, dt) : null));
+    deps.controller.setSeat((dt, stick) => (driven === s && !disposed ? drive(s, dt, stick) : null));
     deps.hold?.(s.car.id, true);
     deps.onDriving?.(s.car);
   };

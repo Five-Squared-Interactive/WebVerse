@@ -22,8 +22,11 @@
  * `portalInteraction`) — listeners attach ONCE, never churn per world. The
  * event-name→handler map is rebuilt when the active world changes.
  *
- * COEXISTENCE: observe-only — NEVER `preventDefault`, never
- * `requestPointerLock`, never touches the controller's held-keys/lock. WASD +
+ * COEXISTENCE: observe-only, with two exceptions that a world asks for by
+ * binding an optional input (§8.2): a bound `zoom` prevents the wheel's default
+ * (the page's scroll and pinch zoom), and a bound `drag` prevents the context
+ * menu over the view. Nothing else is prevented, and it never calls
+ * `requestPointerLock` or touches the controller's held-keys/lock. WASD +
  * mouse-look are untouched. Pointer-lock STATE is reused (`isPointerLocked()`)
  * for the crosshair-vs-cursor `{x,y}` (the portal-aim model). The entity-hit is
  * delegated to `pickEntityAt` (the shared portal raycast) and crosses to script
@@ -42,7 +45,7 @@
  * `portalInteraction`).
  */
 import type { VemlInputEvent } from '../veml/documentModel';
-import type { CoreInput } from '../actions/inputBindings';
+import type { BindableInput, OptionalInput } from '../actions/inputBindings';
 import type { XrInputFrame } from '../xr/xrTypes';
 import type { RawKeyObserver } from './desktopInput';
 import { createTapTracker } from './tapRule';
@@ -56,7 +59,7 @@ export const XR_MOTION_DEADZONE = 0.15;
 
 /** The minimal canvas surface: listeners + client size (for pointer→coord). */
 export interface PointerCanvas {
-  addEventListener(type: string, listener: (ev: Event) => void): void;
+  addEventListener(type: string, listener: (ev: Event) => void, options?: AddEventListenerOptions): void;
   removeEventListener(type: string, listener: (ev: Event) => void): void;
   readonly clientWidth: number;
   readonly clientHeight: number;
@@ -105,7 +108,25 @@ export interface ScriptInputDispatcherDeps {
    * continuous motion → `move` / `look` with `{x, y}` each frame and zeros once
    * on release. The session routes each through the world's input bindings.
    */
-  onCoreInput?: (input: CoreInput, data: unknown, meta?: CoreInputMeta) => void;
+  onCoreInput?: (input: BindableInput, data: unknown, meta?: CoreInputMeta) => void;
+  /**
+   * The visitor pressed on the active world: a pointer's button, a tap, or a headset controller's trigger or grip,
+   * told as it is delivered and before any handler of the world's hears it. `free` is true for the click that takes
+   * the pointer, which is the shell's and not a press on the world. A file dialog must follow a press that is not
+   * free (script-interface §9.1). Keys are not told: they are held and repeated while walking.
+   */
+  onPress?: (free: boolean) => void;
+  /**
+   * Whether the active world binds an optional input (§8.2's `zoom` and
+   * `drag`). They are queued only for a world that does, so a world that binds
+   * neither pays nothing for a moving mouse. Absent: never.
+   */
+  isInputBound?: (input: OptionalInput) => boolean;
+  /**
+   * The world has the pointer (client-hints `controls.pointer="world"`): a press
+   * is then a press on the world, never the click that takes the pointer.
+   */
+  worldHasPointer?: () => boolean;
   canvas: PointerCanvas;
   /** Warn-log sink for the drop-once notice (defaults to console.warn). */
   log?: (message: string) => void;
@@ -167,7 +188,12 @@ type QueuedEvent =
   | { readonly t: 'look'; readonly end: boolean; readonly x: number; readonly y: number }
   // XR trigger/grip → the pointer names `left`/`right` (enriched
   // `{x,y,button,entity}`, entity = null in VR — no controller-ray pick here).
-  | { readonly t: 'xrbutton'; readonly down: boolean; readonly name: 'left' | 'right'; readonly entity: string | null };
+  | { readonly t: 'xrbutton'; readonly down: boolean; readonly name: 'left' | 'right'; readonly entity: string | null }
+  // The wheel → §8.2's `zoom`, in notches, positive for zooming out.
+  | { readonly t: 'zoom'; readonly amount: number; readonly x: number; readonly y: number }
+  // The pointer moved with a button held and the cursor free → §8.2's `drag`. Mutable so that moves within one frame
+  // fold into the drag already queued.
+  | { readonly t: 'drag'; x: number; y: number; dx: number; dy: number; readonly button: number };
 
 /**
  * A queued event PLUS the active-world token captured at ENQUEUE time. The
@@ -319,23 +345,84 @@ export function createScriptInputDispatcher(
     enqueue({ t: 'pointer', down: false, button: 0, x: at.x, y: at.y, free: false });
   };
 
+  // A press is "free" when it is the click that takes the pointer: never when the world has the pointer.
+  const pressIsFree = (): boolean => !deps.isPointerLocked() && deps.worldHasPointer?.() !== true;
+  // Where the mouse was last seen over the view, in the view's CSS pixels: a drag's distance is measured from it, so it
+  // is in the same pixels as the drag's position. (`movementX` is in device pixels on some screens.)
+  let lastX: number | null = null;
+  let lastY: number | null = null;
   const onPointerDown = (ev: Event): void => {
     const p = ev as PointerEvent;
     if (p.pointerType === 'touch') return onTouchDown(p);
+    lastX = p.offsetX;
+    lastY = p.offsetY;
     if (buttonName(p.button) === null) return;
-    enqueue({ t: 'pointer', down: true, button: p.button, x: p.offsetX, y: p.offsetY, free: !deps.isPointerLocked() });
+    enqueue({ t: 'pointer', down: true, button: p.button, x: p.offsetX, y: p.offsetY, free: pressIsFree() });
   };
   const onPointerUp = (ev: Event): void => {
     const p = ev as PointerEvent;
     if (p.pointerType === 'touch') return onTouchUp(p);
     if (buttonName(p.button) === null) return;
-    enqueue({ t: 'pointer', down: false, button: p.button, x: p.offsetX, y: p.offsetY, free: !deps.isPointerLocked() });
+    enqueue({ t: 'pointer', down: false, button: p.button, x: p.offsetX, y: p.offsetY, free: pressIsFree() });
   };
   const onPointerCancel = (ev: Event): void => taps.cancel(ev as PointerEvent);
+
+  const bound = (input: OptionalInput): boolean => deps.isInputBound?.(input) === true;
+
+  // One notch of a mouse wheel: about 100 pixels in pixel mode, 3 lines in line mode, a page in page mode.
+  const notches = (delta: number, mode: number): number => (mode === 1 ? delta / 3 : mode === 2 ? delta : delta / 100);
+  const onWheel = (ev: Event): void => {
+    if (!bound('zoom')) return;
+    const w = ev as WheelEvent;
+    // A bound zoom is the world's wheel: the page neither scrolls nor zooms, and a trackpad's pinch (a wheel event
+    // with ctrlKey) does not zoom the page either. A world that binds no zoom leaves the browser its wheel.
+    w.preventDefault?.();
+    const amount = notches(Number.isFinite(w.deltaY) ? w.deltaY : 0, w.deltaMode);
+    if (amount === 0) return;
+    enqueue({ t: 'zoom', amount, x: w.offsetX, y: w.offsetY });
+  };
+
+  // `buttons` is a bit set (1 primary, 2 secondary, 4 middle); `drag` names the lowest button number held.
+  const heldButton = (buttons: number): number | null =>
+    buttons & 1 ? 0 : buttons & 4 ? 1 : buttons & 2 ? 2 : null;
+  const onPointerMove = (ev: Event): void => {
+    const p = ev as PointerEvent;
+    if (p.pointerType === 'touch' || deps.isPointerLocked() || !bound('drag')) return;
+    const dx = lastX === null ? 0 : p.offsetX - lastX;
+    const dy = lastY === null ? 0 : p.offsetY - lastY;
+    lastX = p.offsetX;
+    lastY = p.offsetY;
+    const button = heldButton(p.buttons);
+    if (button === null) return;
+    const last = queue[queue.length - 1];
+    if (last && last.ev.t === 'drag' && last.ev.button === button && last.token === deps.getWorldToken()) {
+      last.ev.x = p.offsetX;
+      last.ev.y = p.offsetY;
+      last.ev.dx += dx;
+      last.ev.dy += dy;
+      return;
+    }
+    enqueue({ t: 'drag', x: p.offsetX, y: p.offsetY, dx, dy, button });
+  };
 
   deps.canvas.addEventListener('pointerdown', onPointerDown);
   deps.canvas.addEventListener('pointerup', onPointerUp);
   deps.canvas.addEventListener('pointercancel', onPointerCancel);
+  // A bound drag is the world's: a right-drag does not open the browser's menu over the view. Unbound, the menu opens.
+  const onContextMenu = (ev: Event): void => {
+    if (bound('drag')) ev.preventDefault?.();
+  };
+  // The pointer left the view: where it comes back says nothing about how far it moved, so the next drag starts
+  // from there rather than jumping by the distance it travelled outside.
+  const onPointerLeave = (): void => {
+    lastX = null;
+    lastY = null;
+  };
+
+  deps.canvas.addEventListener('wheel', onWheel, { passive: false });
+  deps.canvas.addEventListener('pointermove', onPointerMove);
+  deps.canvas.addEventListener('contextmenu', onContextMenu);
+  deps.canvas.addEventListener('pointerleave', onPointerLeave);
 
   // Dispatch all handlers registered for `name`, substituting via `frag(handler)`.
   const fire = (name: string, frag: string): void => {
@@ -382,6 +469,7 @@ export function createScriptInputDispatcher(
       const x = deps.canvas.clientWidth / 2;
       const y = deps.canvas.clientHeight / 2;
       const button = ev.name === 'left' ? 0 : 2;
+      if (ev.down) deps.onPress?.(false);
       // What the hand pointed at when it pressed rides with the press, as what is under a pointer does. Its own
       // on-click is the headset pointer's to fire, so it is not fired here.
       const payload = JSON.stringify({ x, y, button, entity: ev.entity });
@@ -390,9 +478,19 @@ export function createScriptInputDispatcher(
       if (ev.down) deps.onCoreInput?.(button === 0 ? 'interact' : 'use', { x, y, button, entity: ev.entity }, { pointerFree: false });
       return;
     }
+    // §8.2's optional inputs: the bindings only, as no 3.x inputevent name carries them.
+    if (ev.t === 'zoom') {
+      deps.onCoreInput?.('zoom', { amount: ev.amount, x: ev.x, y: ev.y });
+      return;
+    }
+    if (ev.t === 'drag') {
+      deps.onCoreInput?.('drag', { x: ev.x, y: ev.y, dx: ev.dx, dy: ev.dy, button: ev.button });
+      return;
+    }
     // pointer: the ENRICHED payload {x,y,button,entity}.
     const name = buttonName(ev.button);
     if (name === null) return;
+    if (ev.down) deps.onPress?.(ev.free);
     const locked = deps.isPointerLocked();
     // Locked (crosshair) → the canvas CENTRE; unlocked → the cursor point.
     const x = locked ? deps.canvas.clientWidth / 2 : ev.x;
@@ -443,6 +541,10 @@ export function createScriptInputDispatcher(
       deps.canvas.removeEventListener('pointerdown', onPointerDown);
       deps.canvas.removeEventListener('pointerup', onPointerUp);
       deps.canvas.removeEventListener('pointercancel', onPointerCancel);
+      deps.canvas.removeEventListener('wheel', onWheel);
+      deps.canvas.removeEventListener('pointermove', onPointerMove);
+      deps.canvas.removeEventListener('contextmenu', onContextMenu);
+      deps.canvas.removeEventListener('pointerleave', onPointerLeave);
       taps.clear();
       queue.length = 0;
       handlers = new Map();

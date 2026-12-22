@@ -59,11 +59,12 @@ import { GetClass } from '@babylonjs/core/Misc/typeStore';
 import type { StandardMaterial, Texture } from '../../engine/shaderImports';
 import { pickBlock, type Picked, type Vec3 } from './editPick';
 import { discoverIssuer, exchangeForPass, finishSignIn, loadShellSignIn, passIssuerFor, passIssuerUsed, shellBaseFrom, startSignIn, upstreamToken, usePassIssuer, type IssuerEndpoints, type KeyStore, type ShellSignIn, type SignInReturn, type TrustedPassIssuer } from './signIn';
-import { changeOf, decodeNodes, editAskOf, sendEdit, writesVouched, type EditAsk, type MapblockNodes, type PlanetEditInfo } from './planetEdit';
+import { changeOf, decodeNodes, editAskOf, sendEdit, writesVouchedAs, type EditAsk, type MapblockNodes, type PlanetEditInfo } from './planetEdit';
 import { materialArrivals } from './materialArrivals';
 import { worldAccessOf } from '../../net/worldRequests';
 import { createMovingThings, type ThingsLook } from './movingThings';
 import { hostSession, hostStore } from '../../host/straightFourHost';
+import { drawOrigin, fromDrawnToRef } from '../drawOrigin';
 
 /** The smallest socket: a browser's WebSocket, or a test's. */
 export interface EditSocket {
@@ -78,6 +79,8 @@ export interface PlanetEditorOptions {
   /** Where the visitor clicks; edits are taken only while it holds the pointer. */
   canvas: HTMLElement | null;
   edit: PlanetEditInfo;
+  /** The world document the visitor opened: the planet's write origin must list it for the planet's description. */
+  documentUrl: string;
   hint: (name: string) => string | null;
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>;
   /** The visitor's token for this planet (planetEdit.ts, `planetTokenFor`), or null when they are not signed in to it. */
@@ -294,6 +297,9 @@ class DigCutPlugin extends MaterialPluginBase {
     return language === ShaderLanguage.GLSL || language === ShaderLanguage.WGSL;
   }
 
+  /** The way into the area's axes from where the scene is drawn about, worked out again each time it is handed over. */
+  private readonly about = new Matrix();
+
   override prepareDefines(defines: Parameters<MaterialPluginBase['prepareDefines']>[0]): void {
     (defines as unknown as Record<string, boolean>)['DIGCUT'] = this._isEnabled;
   }
@@ -308,9 +314,11 @@ class DigCutPlugin extends MaterialPluginBase {
     };
   }
 
-  override bindForSubMesh(ubo: UniformBuffer): void {
+  override bindForSubMesh(ubo: UniformBuffer, scene: Scene): void {
     if (!this._isEnabled) return;
-    ubo.updateMatrix('digToArea', this.cuts.toArea);
+    // The point drawn reaches the shader counted from where the scene is drawn about: the way into the area's own
+    // axes starts from there too.
+    ubo.updateMatrix('digToArea', fromDrawnToRef(this.cuts.toArea, drawOrigin(scene), this.about));
     for (let i = 0; i < CUTS; i++) {
       const b = this.cuts.boxes[i];
       ubo.updateFloat4(`digBox${i}`, b?.[0] ?? 0, b?.[1] ?? 0, b?.[2] ?? 0, b ? (this.cuts.tall[i] ? 2 : 1) : 0);
@@ -691,9 +699,16 @@ export function createPlanetEditor(o: PlanetEditorOptions): PlanetEditor {
   }
   const keep = (): KeyStore | undefined => o.keep ?? hostStore('passes');
   const pendingStore = (): KeyStore | undefined => o.pending ?? hostSession('passes');
-  // Nothing is offered, signing in or writing, until the write origin vouches for this description.
+  // Nothing is offered, signing in or writing, until the write origin vouches for this description and for the
+  // world that names it.
   let vouched = false;
-  void track(writesVouched(edit, o.fetchImpl).then((v) => void (vouched = v)));
+  void track(
+    writesVouchedAs(edit, o.fetchImpl, o.documentUrl).then((v) => {
+      vouched = v === 'vouched';
+      // Said by name: a planet whose write origin lists no documents yet loses editing, and should not lose it silently.
+      if (v === 'document-unlisted') console.warn(`[webverse] veml:planet:document-not-vouched: ${edit.writeOrigin} lists ${edit.description} but not for ${o.documentUrl}: editing is not offered`);
+    }),
+  );
   // The shell's own files, found from its own code, not the page: the page may be a world's, among its author's files.
   const shellBase = o.shellBase ?? shellBaseFrom(import.meta.url, import.meta.env.DEV);
   const returnPage = o.redirectUri ?? new URL('signin-done.html', shellBase).href;
@@ -790,7 +805,7 @@ export function createPlanetEditor(o: PlanetEditorOptions): PlanetEditor {
       (async () => {
         const out = await finishSignIn({ origin: e.origin, message, pending: held, fetchImpl: o.fetchImpl });
         if (disposed) return;
-        say(out.ok ? 'Signed in: you can edit this planet.' : out.reason === 'access_denied' ? 'Sign-in cancelled.' : 'Sign-in did not finish; try again.');
+        say(out.ok ? 'Signed in: you can edit this planet.' : out.reason === 'access_denied' ? 'Sign-in canceled.' : 'Sign-in did not finish; try again.');
         if (out.ok) exchange();
       })(),
     );

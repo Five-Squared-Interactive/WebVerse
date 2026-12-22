@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Three blocks to press, in front of where the visitor arrives:
+    green   saves a small text file;
+    blue    opens a file and says its name and size;
+    orange  saves a picture taken through the world's own camera, whose
+            view is on the dark screen above the sign.
+  What happened is written on the sign and in the world's messages. The
+  world has the pointer, so a click lands on the block under the cursor.
+-->
+<veml xmlns="http://www.fivesqd.com/schemas/veml/4.0"
+      xmlns:hints="http://www.fivesqd.com/schemas/veml/4.0/profiles/client-hints"
+      version="4.0">
+  <metadata>
+    <title>Files</title>
+    <capability>files</capability>
+    <capability>view-control</capability>
+    <script src="files-world.js"/>
+    <input-binding input="interact" action="files.press"/>
+    <profile>client-hints</profile>
+  </metadata>
+  <environment>
+    <background color="#20242eff"/>
+    <entry-point id="default">
+      <position x="0" y="0" z="0"/>
+      <rotation x="0" y="0" z="0" w="1"/>
+    </entry-point>
+    <hints:hints>
+      <hints:controls pointer="world"/>
+    </hints:hints>
+    <primitive tag="floor" shape="plane" color="#3a3f4bff">
+      <transform><position x="0" y="0" z="0"/><scale x="30" y="1" z="30"/></transform>
+    </primitive>
+    <primitive tag="save-text" id="save-text" shape="cube" color="#3fae5aff">
+      <transform><position x="-1.6" y="1" z="5"/><scale x="1" y="1" z="1"/></transform>
+    </primitive>
+    <primitive tag="open-file" id="open-file" shape="cube" color="#3c7ad2ff">
+      <transform><position x="0" y="1" z="5"/><scale x="1" y="1" z="1"/></transform>
+    </primitive>
+    <primitive tag="save-picture" id="save-picture" shape="cube" color="#e08a2cff">
+      <transform><position x="1.6" y="1" z="5"/><scale x="1" y="1" z="1"/></transform>
+    </primitive>
+    <primitive tag="camera-screen" id="camera-screen" shape="cube" color="#101010ff">
+      <transform><position x="0" y="3.3" z="5.5"/><scale x="3.2" y="1.8" z="0.05"/></transform>
+    </primitive>
+  </environment>
+</veml>

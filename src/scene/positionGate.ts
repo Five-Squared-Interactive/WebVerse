@@ -46,6 +46,12 @@ export interface ConsentGate {
  *     for position-reporting.
  *   - `getPosition` and the other entity calls: an entity is where the world
  *     put it, unless it follows the camera or the feet, which is gated.
+ *   - `worldCameraCall`: a world's own camera is where the world put it, and
+ *     what it sees reaches the visitor's eyes only, never the script.
+ *   - `markCreate`, `markCall`: a mark is where the world put it, and its
+ *     calls answer only whether they were taken, never whether it is seen.
+ *   - `worldCameraCapture`: the same camera's still picture, which stays on
+ *     the shell's side for the visitor to save; the script holds an id.
  * - `host-only`: called by the client each frame, never reachable from a script.
  */
 export type PoseExposure = 'gated' | 'pose-free' | 'host-only';
@@ -91,6 +97,20 @@ export const POSE_EXPOSURE: Readonly<Record<keyof EntityApiHost, PoseExposure>> 
   cameraSetPosition: 'pose-free',
   cameraGetRotation: 'pose-free',
   cameraSetRotation: 'pose-free',
+  cameraGetFieldOfView: 'pose-free',
+  worldCameraCreate: 'pose-free',
+  worldCameraAll: 'pose-free',
+  worldCameraCall: 'pose-free',
+  markCreate: 'pose-free',
+  markCall: 'pose-free',
+  worldCameraCapture: 'pose-free',
+  htmlPostMessage: 'pose-free',
+  htmlCreate: 'pose-free',
+  htmlSetScreen: 'pose-free',
+  htmlGetScreen: 'pose-free',
+  // Where on a page the visitor pressed, as a share of that page: nothing of where they stand or look.
+  htmlTakeNextPress: 'pose-free',
+  htmlLeaveNextPress: 'pose-free',
   environmentSetSkyTexture: 'pose-free',
   environmentSetSolidColorSky: 'pose-free',
   environmentSetSky: 'pose-free',
@@ -101,6 +121,13 @@ export const POSE_EXPOSURE: Readonly<Record<keyof EntityApiHost, PoseExposure>> 
   entityGetInteractionState: 'pose-free',
   entityGetSolid: 'pose-free',
   entitySetSolid: 'pose-free',
+  // An entity's share of sunlight answers only what the world's own script set.
+  entitySetSunlight: 'pose-free',
+  entityGetSunlight: 'pose-free',
+  // The parts of a model are where the world's own script and file put them.
+  entityModel: 'pose-free',
+  // A picture is the world's own file, the same wherever anyone stands.
+  imageTexture: 'pose-free',
   entityGetSoundNames: 'pose-free',
   entityPlaySound: 'pose-free',
   entityStopSound: 'pose-free',
@@ -118,6 +145,7 @@ export const POSE_EXPOSURE: Readonly<Record<keyof EntityApiHost, PoseExposure>> 
   inputGetKeyValue: 'pose-free',
   inputGetPointerRaycast: 'gated',
   inputIsVR: 'pose-free',
+  inputGetGamepad: 'pose-free',
   cameraAttachToEntity: 'pose-free',
   cameraAddFollower: 'gated',
   cameraRemoveFollower: 'pose-free',

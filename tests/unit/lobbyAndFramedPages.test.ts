@@ -350,6 +350,14 @@ describe('the client as a page inside the outer page', () => {
       expect(outer).toMatch(/\n#outer \.outer-narrow-only\s*\{[^}]*display:\s*none/);
     });
 
+    it('the words asking for a first click sit low, above the bar, so they cover nothing a world shows at its middle', () => {
+      const rule = /\n#outer-cue\s*\{([^}]*)\}/.exec(outer)?.[1] ?? '';
+      expect(rule).toMatch(/bottom:\s*104px/);
+      expect(rule).not.toMatch(/top:/);
+      expect(rule).toMatch(/transform:\s*translateX\(-50%\)/);
+      expect(rule).toMatch(/pointer-events:\s*none/);
+    });
+
     it('the framed page puts its own buttons under the bar, at one offset', () => {
       const narrow = media(css, '(max-width: 720px), (pointer: coarse)');
       expect(narrow).toMatch(/\[data-webverse-menu-button\]\s*\{[^}]*top:\s*82px !important/);

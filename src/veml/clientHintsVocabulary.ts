@@ -39,6 +39,7 @@ export const HINT_SPECS = {
   'chat.panel': SHOW,
   'controls.touch-buttons': { kind: 'list', values: ['jump', 'chat', 'fly'] },
   'controls.menu': SHOW,
+  'controls.pointer': { kind: 'enum', values: ['shell', 'world'] },
   'vr.turn': { kind: 'enum', values: ['snap', 'smooth', 'none'] },
   'vr.stick-motion': BOOL,
   'vr.left-pointer': POINTER,
@@ -134,8 +135,16 @@ export const HINT_SPECS = {
   'view.sun-flare': { kind: 'number', min: 0, max: 1, words: ['auto', 'none'] },
   'view.sunbeams': { kind: 'number', min: 0, max: 1, words: ['auto', 'none'] },
   'view.grade': { kind: 'uri' },
+  // The curve that brings light brighter than white back within the screen; `auto` is the shell's own.
+  'view.tone': { kind: 'enum', values: ['auto', 'none', 'neutral', 'aces', 'agx'] },
   // The error, in pixels on screen, allowed in a model drawn at more than one level of detail.
   'view.detail-error': { kind: 'number', min: 0.25, max: 16, words: ['auto'] },
+  // How the main view is drawn: its near and far planes in world units, its vertical field of view in degrees, and
+  // how far from the eye shadows reach. Wide ranges, so a world drawn at another scale fits.
+  'view.near': { kind: 'number', min: 0.000001, max: 1000, words: ['auto'] },
+  'view.far': { kind: 'number', min: 0.01, max: 10_000_000_000, words: ['auto'] },
+  'view.fov': { kind: 'number', min: 0.2, max: 150, words: ['auto'] },
+  'view.shadow-reach': { kind: 'number', min: 0.01, max: 100_000, words: ['auto'] },
 } as const satisfies Record<string, Spec>;
 
 export type HintName = keyof typeof HINT_SPECS;
@@ -154,6 +163,7 @@ export const HINT_DEFAULTS: Readonly<Record<HintName, string>> = {
   'chat.panel': 'show',
   'controls.touch-buttons': 'jump chat fly',
   'controls.menu': 'show',
+  'controls.pointer': 'shell',
   'vr.turn': 'snap',
   'vr.stick-motion': 'false',
   'vr.left-pointer': 'none',
@@ -242,7 +252,12 @@ export const HINT_DEFAULTS: Readonly<Record<HintName, string>> = {
   'view.sun-flare': 'auto',
   'view.sunbeams': 'auto',
   'view.grade': 'auto',
+  'view.tone': 'auto',
   'view.detail-error': 'auto',
+  'view.near': 'auto',
+  'view.far': 'auto',
+  'view.fov': 'auto',
+  'view.shadow-reach': 'auto',
 };
 
 export const isHintName = (name: string): name is HintName => Object.prototype.hasOwnProperty.call(HINT_SPECS, name);
@@ -257,6 +272,8 @@ export const VIEW_LOOK_HINTS = ['exposure', 'adaptation-speed', 'exposure-min', 
  */
 export function lookHint(get: (name: string) => string | null | undefined, name: string): string | null | undefined {
   const own = get(name);
+  // A planet's shadow reach left at `auto` is the view's, which reaches for every light of the world.
+  if (own === 'auto' && name === 'planet.shadow-reach') return get('view.shadow-reach') ?? own;
   if (own !== 'auto' || !name.startsWith('planet.') || !(VIEW_LOOK_HINTS as readonly string[]).includes(name.slice(7))) return own;
   const world = get(`view.${name.slice(7)}`);
   return world === 'adapt' ? 'auto' : (world ?? own);

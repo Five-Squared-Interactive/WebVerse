@@ -10,7 +10,9 @@ import {
   FRAME_ALLOW,
   FRAME_MESSAGES_PER_SECOND,
   FRAME_SANDBOX,
+  addressSpaceOf,
   createFrameChannel,
+  frameAllowFor,
   decideOpen,
   parseFramesDomain,
   placeLink,
@@ -46,6 +48,101 @@ describe('the frame an outer page gives a world', () => {
   it('is sandboxed with its own origin and pointer lock, and nothing that reaches the page around it', () => {
     expect(FRAME_SANDBOX.split(' ').sort()).toEqual(['allow-pointer-lock', 'allow-same-origin', 'allow-scripts']);
     expect(FRAME_ALLOW).toBe('fullscreen; gamepad; xr-spatial-tracking');
+  });
+});
+
+describe('addressSpaceOf: whether a world’s host is on the visitor’s own machine or network', () => {
+  const space = (url: string) => addressSpaceOf(new URL(url).hostname);
+
+  it('reads this machine’s names and loopback addresses as loopback', () => {
+    for (const url of [
+      'https://localhost/w/index.veml',
+      'https://localhost:8443/w/index.veml',
+      'https://LOCALHOST./w/',
+      'https://bonestar.localhost/',
+      'https://127.0.0.1/',
+      'https://127.4.5.6:9000/',
+      'https://[::1]/',
+      'https://[::ffff:127.0.0.1]/',
+      // The address parser reads these forms of 127.0.0.1 as 127.0.0.1.
+      'https://2130706433/',
+      'https://0x7f.1/',
+    ]) expect(space(url), url).toBe('loopback');
+  });
+
+  it('reads private, link-local and .local hosts as the local network', () => {
+    for (const url of [
+      'https://10.0.0.5/',
+      'https://10.255.255.255/',
+      'https://172.16.0.1/',
+      'https://172.31.255.254/',
+      'https://192.168.1.20:8443/',
+      'https://169.254.10.10/',
+      'https://printer.local/',
+      'https://studio.local./',
+      'https://[fc00::1]/',
+      'https://[fd12:3456:789a::1]/',
+      'https://[fe80::1]/',
+      'https://[febf::1]/',
+      'https://[::ffff:192.168.0.9]/',
+    ]) expect(space(url), url).toBe('local');
+  });
+
+  it('reads every other host as public', () => {
+    for (const url of [
+      'https://worlds.example/',
+      'https://webverse.fivesqd.com/',
+      'https://8.8.8.8/',
+      'https://172.15.0.1/',
+      'https://172.32.0.1/',
+      'https://192.169.0.1/',
+      'https://11.0.0.1/',
+      'https://128.0.0.1/',
+      'https://169.255.0.1/',
+      'https://[2001:db8::1]/',
+      'https://[fec0::1]/',
+      'https://[fe7f::1]/',
+      'https://[::ffff:8.8.8.8]/',
+      'https://[::]/',
+      'https://0.0.0.0/',
+      // Names that only look local.
+      'https://localhost.example/',
+      'https://notlocalhost/',
+      'https://local/',
+      'https://evil.local.example/',
+      'https://10.0.0.1.example/',
+      'https://intranet/',
+    ]) expect(space(url), url).toBeNull();
+  });
+});
+
+describe('frameAllowFor: what the frame for a world is allowed of the device', () => {
+  it('a world on a public address gets the frame’s usual permissions and nothing of the visitor’s network', () => {
+    for (const url of [WORLD, 'https://8.8.8.8/w.veml', 'https://localhost.example/w.veml']) {
+      expect(frameAllowFor(url), url).toBe(FRAME_ALLOW);
+      expect(frameAllowFor(url), url).not.toMatch(/network/);
+    }
+  });
+
+  it('a world on this machine is also allowed to reach this machine, and only that', () => {
+    for (const url of ['https://localhost:8443/bonestar/index.veml', 'http://127.0.0.1:4173/w.veml', 'https://[::1]/w.veml']) {
+      expect(frameAllowFor(url), url).toBe(`${FRAME_ALLOW}; loopback-network`);
+    }
+  });
+
+  it('a world on the local network is also allowed to reach the local network, and only that', () => {
+    for (const url of ['https://192.168.1.20/w.veml', 'https://studio.local/w.veml', 'https://[fd00::2]/w.veml']) {
+      expect(frameAllowFor(url), url).toBe(`${FRAME_ALLOW}; local-network`);
+    }
+  });
+
+  it('never grants the combined name, which would give a world both spaces at once', () => {
+    for (const url of ['https://localhost/', 'https://10.0.0.1/', WORLD]) expect(frameAllowFor(url)).not.toMatch(/local-network-access/);
+  });
+
+  it('an address that does not parse gets nothing extra', () => {
+    expect(frameAllowFor('not an address')).toBe(FRAME_ALLOW);
+    expect(frameAllowFor('')).toBe(FRAME_ALLOW);
   });
 });
 
@@ -299,6 +396,11 @@ describe('the cue to click the world', () => {
   it('not while something of the page wants the pointer, and not for a thumb, which has nothing to click', () => {
     expect(showsLookCue({ ...walkable, busy: true })).toBe(false);
     expect(showsLookCue({ ...walkable, touch: true })).toBe(false);
+  });
+
+  it('not in a world that has taken the pointer, where a click looks around nothing', () => {
+    expect(showsLookCue({ ...walkable, worldPointer: true })).toBe(false);
+    expect(showsLookCue({ ...walkable, worldPointer: false })).toBe(true);
   });
 });
 

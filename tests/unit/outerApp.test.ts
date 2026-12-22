@@ -9,7 +9,7 @@
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountOuterPage, type BlendDeps, type HandoffDeps, type OuterPage, type OuterPageOptions } from '../../src/outer/outerPage';
 import { HANDOFF_META, mayHandTo } from '../../src/outer/outerPolicy';
 import { narrowFormAction } from '../../src/outer/narrowPolicy';
@@ -18,9 +18,12 @@ import { BLENDER_META, FRESH_PER_MINUTE, FRAME_ALLOW, WORLD_FRAME_SANDBOX, FRAME
 import { LOBBY_META, WORLDS_LIST_ID } from '../../src/outer/lobby';
 import { IMPORT_PAGE, mayOpenWindow } from '../../src/outer/outerImport';
 import { STRINGS } from '../../src/outer/outerStrings';
-import { ADDED_NOTE_KEY, NOTED_KEYS, STORED_KEYS } from '../../src/outer/outerStore';
+import { ADDED_NOTE_KEY, EDIT_FLOW_KEY, HANDED_OFF_KEY, NOTED_KEYS, STORED_KEYS, WORLD_PASS_KEY, YOUR_PLACES_KEY } from '../../src/outer/outerStore';
 import { frameMessage, type FrameMessage } from '../../src/frame/frameMessages';
 import { importHandoff, importSignal, readImportHandoff, readImportModels, type ImportHandoff } from '../../src/import/importHandoff';
+import { isPoseAsk, poseAnswer, readPlaceRequest } from '../../src/import/placeChoices';
+import { askPicture, isPictureAsk, pictureAnswer } from '../../src/import/pictureAsk';
+import { PLACE_STRINGS } from '../../src/outer/placeStrings';
 import { secretOf } from '../../src/host/portHost';
 import { formatWorldUrlHash, parseWorldUrlHash } from '../../src/navigation/worldUrlHash';
 
@@ -66,6 +69,8 @@ interface Sent {
   target: unknown;
 }
 let sent: Sent[] = [];
+/** Each `begin` the page sent a frame on its port, in order. */
+let begun: Array<Record<string, unknown>> = [];
 const fakeWindows = new WeakMap<HTMLIFrameElement, object>();
 const realContentWindow = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow')!;
 
@@ -86,6 +91,8 @@ interface FakeHandoff extends HandoffDeps {
   waiting: HandoverWorld | null;
 }
 let handoff: FakeHandoff;
+/** Where the page sent the tab of its own accord: to a world's host for a pass. */
+let left: string[] = [];
 function fakeHandoff(): FakeHandoff {
   const made: FakeHandoff = {
     keptWorlds: [],
@@ -104,6 +111,8 @@ function fakeHandoff(): FakeHandoff {
       removeItem: (key) => void noted.delete(key),
     },
     random: (into) => into.fill(7),
+    // A frame that never answers the question for a picture is not waited on for long here.
+    pictureWaitMs: 40,
     keep: async (world) => {
       made.keptWorlds.push(world);
       return true;
@@ -203,9 +212,12 @@ function mount(
     options?: OuterPageOptions;
     /** The address Blender's windows open at (`webverse-blender`); null for a page that names none. */
     blender?: string | null;
+    /** The sign-in the page names (`webverse-sign-in`); none by default. */
+    signIn?: string;
   } = {},
 ): OuterPage {
   lastMount = o;
+  left = [];
   const lobby = o.lobby === undefined ? LOBBY : o.lobby;
   const service = o.service === undefined ? SERVICE : o.service;
   const named: ReadonlyArray<{ name?: string; address: string; says?: string; tick?: string; terms?: string; privacy?: string }> =
@@ -216,6 +228,7 @@ function mount(
     `<meta name="${FRAMES_DOMAIN_META}" content="frames.example">` +
     (o.blender === null ? '' : `<meta name="${BLENDER_META}" content="${o.blender ?? blenderBase()}">`) +
     (lobby === null ? '' : `<meta name="${LOBBY_META}" content="${lobby}">`) +
+    (o.signIn === undefined ? '' : `<meta name="webverse-sign-in" content="${o.signIn}">`) +
     named.map((s) => `<meta name="${HANDOFF_META}" content="${s.address}"${attr('data-name', s.name)}${attr('data-says', s.says)}${attr('data-tick', s.tick)}${attr('data-terms', s.terms)}${attr('data-privacy', s.privacy)}>`).join('') +
     `<meta http-equiv="Content-Security-Policy" content="${o.policy ?? (named.length === 0 ? policyFor("'none'") : builtPolicy(o.services ? origins : [SERVICE_ORIGIN]))}">` +
     `<meta name="referrer" content="${o.referrer ?? (named.length === 0 ? 'no-referrer' : 'strict-origin')}">`;
@@ -238,6 +251,7 @@ function mount(
     blend,
     handoff,
     reload: () => void (reloads += 1),
+    leave: (address) => void left.push(address),
     storage: {
       getItem: (key) => kept.get(key) ?? null,
       setItem: (key, value) => void kept.set(key, value),
@@ -363,6 +377,7 @@ const choose = (...files: File[]): void => {
 
 beforeEach(() => {
   sent = [];
+  begun = [];
   blend = fakeBlend();
   kept = new Map();
   noted = new Map();
@@ -383,7 +398,7 @@ beforeEach(() => {
               startedPorts.set(frame, port);
               openPorts.push(port);
               port.onmessage = (e) => {
-                if ((e.data as { type?: unknown } | null)?.type === 'begin') return;
+                if ((e.data as { type?: unknown } | null)?.type === 'begin') return void begun.push(e.data as Record<string, unknown>);
                 sent.push({ frame, data: e.data, target: 'port' });
               };
               return;
@@ -401,6 +416,8 @@ beforeEach(() => {
 afterEach(() => {
   page?.dispose();
   page = undefined;
+  // Each test's tab is its own: nothing it noted is kept for the next.
+  window.sessionStorage.clear();
   for (const p of openPorts.splice(0)) p.close();
   Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', realContentWindow);
 });
@@ -472,6 +489,14 @@ describe('where a visitor lands', () => {
     expect(worldIn(theFrame())).toBe(OTHER);
     expect(shown('outer-cue')).toBe(false);
     say({ type: 'status', state: 'entered', url: OTHER });
+    expect(shown('outer-cue')).toBe(true);
+  });
+
+  it('says nothing about looking around in a world that has taken the pointer, and says it again in one that has not', () => {
+    mount({ hash: formatWorldUrlHash(WORLD), options: { touch: false } });
+    say({ type: 'status', state: 'entered', url: WORLD, pointer: 'world' });
+    expect(shown('outer-cue')).toBe(false);
+    say({ type: 'status', state: 'entered', url: WORLD });
     expect(shown('outer-cue')).toBe(true);
   });
 
@@ -971,14 +996,19 @@ describe('the bar', () => {
     expect(css).toMatch(/#outer\[data-chip\] \.outer-chip:not\(\.outer-icon-button\) > span\s*\{[^}]*display:\s*none/);
   });
 
-  it('on a window too narrow for them, From your computer and Worlds are in the Menu and do what they do in the bar', () => {
+  it('says what opening a file gives, not where the file is, on a computer and on a phone', () => {
+    expect(STRINGS.fromComputer).toBe('Open your own model');
+    expect(STRINGS.fromPhone).toBe('Open your own model');
+  });
+
+  it('the Menu always offers opening your own model; Worlds joins it on a window too narrow for the bar, and both do what they do in the bar', () => {
     mount({ hash: formatWorldUrlHash(WORLD) });
     const file = byId('outer-menu-file');
     const worlds = byId('outer-menu-worlds');
-    for (const row of [file, worlds]) {
-      expect(byId('outer-menu-panel').contains(row)).toBe(true);
-      expect(row.classList.contains('outer-narrow-only')).toBe(true);
-    }
+    for (const row of [file, worlds]) expect(byId('outer-menu-panel').contains(row)).toBe(true);
+    // A visitor in someone else's place finds the way to make their own in the Menu at any width.
+    expect(file.className).toBe('outer-row');
+    expect(worlds.classList.contains('outer-narrow-only')).toBe(true);
     expect(file.textContent).toBe(STRINGS.fromComputer);
     expect(worlds.textContent).toBe(STRINGS.worlds);
     byId('outer-menu').click();
@@ -1226,6 +1256,25 @@ describe('the bar', () => {
     expect(shown('outer-tuck')).toBe(false);
   });
 
+  it('a world that never takes the pointer says walking at each press and never that it stopped: the bar tucks each time, and its button brings it back', () => {
+    mount({ hash: formatWorldUrlHash(WORLD) });
+    say({ type: 'walking', on: true });
+    expect(shown('outer-bar')).toBe(false);
+    expect(shown('outer-tuck')).toBe(true);
+    byId('outer-tuck').click();
+    expect(shown('outer-bar')).toBe(true);
+    // The next press in the world, with no word between that the last one ended.
+    say({ type: 'walking', on: true });
+    expect(shown('outer-bar')).toBe(false);
+    expect(shown('outer-tuck')).toBe(true);
+    // What the page says and asks at the top is no part of the bar: tucking the bar does not take it along.
+    for (const id of ['outer-notice', 'outer-ask']) expect(byId('outer-bar').contains(byId(id))).toBe(false);
+    // Escape in the world is told as stopping.
+    say({ type: 'walking', on: false });
+    expect(shown('outer-bar')).toBe(true);
+    expect(shown('outer-tuck')).toBe(false);
+  });
+
   it('a question from the world brings the bar back: it is never asked out of sight', () => {
     mount({ hash: formatWorldUrlHash(WORLD), options: { activation: () => false } });
     say({ type: 'walking', on: true });
@@ -1310,8 +1359,10 @@ describe('the menu', () => {
     byId('outer-forget').click();
     expect([...kept.keys()]).toEqual([]);
     expect(handoff.forgotten).toBe(2);
-    expect(byId('outer-notice-text').textContent).toBe(STRINGS.forgot);
-    for (const cleared of ['style', 'last place', 'Get a link']) expect(STRINGS.forgot).toContain(cleared);
+    // Said once the sweep (a chunk fetched as the page starts) has run, a moment after the press.
+    await until(() => byId('outer-notice-text').textContent === STRINGS.forgot);
+    // It clears everything this page keeps, so it says so, and names the one thing that stays.
+    expect(STRINGS.forgot).toBe('Forgotten: all but a choice not to be counted.');
     // What it was using goes back to what a first visit has, at once.
     expect(byId('outer').hasAttribute('data-theme')).toBe(false);
     expect(shown('outer-return')).toBe(false);
@@ -1333,6 +1384,11 @@ describe('the menu', () => {
     expect(shown('outer-menu-panel')).toBe(false);
     expect(shown('outer-about')).toBe(true);
     expect(byId('outer-about').textContent).toContain(STRINGS.aboutLine);
+    // The version shown is the package's own, and this release is 4.1.0.
+    const { version } = JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf8')) as { version: string };
+    expect(version).toBe('4.1.0');
+    expect(STRINGS.version).toBe(`WebVerse ${version}`);
+    expect(byId('outer-about').textContent).toContain(STRINGS.version);
     byId('outer-about-close').click();
     expect(shown('outer-about')).toBe(false);
   });
@@ -1534,6 +1590,182 @@ describe('a door that leads to a web page, not a place', () => {
 });
 
 describe('a world that does not open', () => {
+  describe('refused by the host this page signs in at: a Sign in that goes to that world on its host', () => {
+    const HOSTED = 'https://worlds.example/w/w_abc123/index.veml';
+    const refusedActs = (): HTMLButtonElement[] =>
+      [...byId('outer-notice').querySelectorAll('button')].filter((b) => !b.hidden && b.id !== 'outer-notice-close');
+    const link = (): HTMLAnchorElement => byId<HTMLAnchorElement>('outer-notice-link');
+
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+    };
+
+    it('goes to the world on its host at once for a pass, which comes back with no click while the visitor is signed in there', async () => {
+      mount({ hash: formatWorldUrlHash(HOSTED), signIn: 'https://worlds.example/auth/who' });
+      say({ type: 'status', state: 'failed', url: HOSTED, reason: 'refused' });
+      // The first leaving loads the part of the page that starts it, which takes real time on a busy machine.
+      await vi.waitFor(() => expect(left).toEqual(['https://worlds.example/w/w_abc123?sign-in=now']), 5000);
+      expect(shown('outer-notice')).toBe(false);
+    });
+
+    it('does not go round again: refused again straight after, it says so and offers Sign in', async () => {
+      mount({ hash: formatWorldUrlHash(HOSTED), signIn: 'https://worlds.example/auth/who' });
+      say({ type: 'status', state: 'failed', url: HOSTED, reason: 'refused' });
+      await settle();
+      expect(left).toHaveLength(1);
+      // Back from the host, and refused again: the page does not go a second time.
+      say({ type: 'status', state: 'failed', url: HOSTED, reason: 'refused' });
+      await settle();
+      expect(left).toHaveLength(1);
+      expect(byId('outer-notice').textContent).toContain(STRINGS.refused('worlds.example'));
+    });
+
+    // For a world the visitor may not read the page opens no window of its own, so Sign in is the notice’s link, in a new tab.
+    it('offers Sign in, which opens the world on its host asking it to sign the visitor in, in a new tab', async () => {
+      mount({ hash: formatWorldUrlHash(HOSTED), signIn: 'https://worlds.example/auth/who' });
+      window.sessionStorage.setItem(HANDED_OFF_KEY, JSON.stringify({ worldUrl: HOSTED, at: Date.now() }));
+      say({ type: 'status', state: 'failed', url: HOSTED, reason: 'refused' });
+      await settle();
+      expect(byId('outer-notice').textContent).toContain(STRINGS.refused('worlds.example'));
+      expect(shown('outer-notice-link')).toBe(true);
+      expect([link().textContent, link().href, link().target]).toEqual([STRINGS.signIn, 'https://worlds.example/w/w_abc123?sign-in=now', '_blank']);
+      expect(link().rel).toContain('noopener');
+      expect(refusedActs().map((b) => b.textContent)).toEqual([STRINGS.backToLobby]);
+    });
+
+    it('a world on another host than the one this page signs in at gets no Sign in, only its own page, and the page goes nowhere', () => {
+      mount({ hash: formatWorldUrlHash(HOSTED), signIn: 'https://signin.example/auth/who' });
+      say({ type: 'status', state: 'failed', url: HOSTED, reason: 'refused' });
+      expect([link().textContent, link().href]).toEqual([STRINGS.ownPage, HOSTED]);
+      expect(left).toEqual([]);
+    });
+
+    it('the page tells the frame it can ask for an edit pass only for a world at a world address on its sign-in host', async () => {
+      const beginFor = async (world: string, signIn: string): Promise<Record<string, unknown> | undefined> => {
+        // One page at a time: the one before is let go, as afterEach does, so none outlives this test.
+        page?.dispose();
+        for (const p of openPorts.splice(0)) p.close();
+        begun = [];
+        mount({ hash: formatWorldUrlHash(world), signIn });
+        handshake(theFrame());
+        for (let i = 0; i < 20 && !begun.some((b) => b.world === world); i++) await new Promise((r) => setTimeout(r, 0));
+        return begun.find((b) => b.world === world);
+      };
+      const seen = async (world: string, signIn: string): Promise<[string | undefined, unknown]> => {
+        const b = await beginFor(world, signIn);
+        return [b?.world as string | undefined, b?.edits];
+      };
+      expect(await seen(HOSTED, 'https://worlds.example/auth/who')).toEqual([HOSTED, true]);
+      expect(await seen(HOSTED, 'https://signin.example/auth/who')).toEqual([HOSTED, undefined]);
+      expect(await seen(WORLD, 'https://worlds.example/auth/who')).toEqual([WORLD, undefined]);
+    });
+
+    describe('the page holds a pass only while its world is open', () => {
+      /** How many renewals the page asked for while `run` ran and for the few seconds after, in which one falls due. */
+      const renewalsDuring = async (run: () => Promise<void>): Promise<number> => {
+        let asked = 0;
+        const realFetch = window.fetch;
+        window.fetch = (async (input: RequestInfo | URL) => {
+          if (!String(input).endsWith('/world-pass')) return new Response('', { status: 404 });
+          asked += 1;
+          return new Response(JSON.stringify({ pass: 'pay.two', renew: 'sec1' }), { status: 200 });
+        }) as typeof fetch;
+        try {
+          await run();
+          await new Promise((r) => setTimeout(r, 3600));
+        } finally {
+          window.fetch = realFetch;
+        }
+        return asked;
+      };
+      // A pass already due: it is renewed a few seconds after the frame starts.
+      const due = () => ({ hash: formatWorldUrlHash(HOSTED), signIn: 'https://worlds.example/auth/who', options: { worldPass: { worldUrl: HOSTED, pass: 'pay.sig', at: Date.now() - 9 * 60_000, renew: 'sec0' } } });
+
+      it('holds it while the world stays open', async () => {
+        expect(await renewalsDuring(async () => {
+          mount(due());
+          handshake(theFrame());
+          await settle();
+        })).toBe(1);
+      }, 15_000);
+
+      it('lets it go when the world’s frame closes for another place', async () => {
+        expect(await renewalsDuring(async () => {
+          mount(due());
+          handshake(theFrame());
+          await settle();
+          page!.open(WORLD);
+        })).toBe(0);
+      }, 15_000);
+
+      it('lets it go when the frame closed before the keeping had loaded', async () => {
+        expect(await renewalsDuring(async () => {
+          mount(due());
+          page!.open(WORLD);
+          await settle();
+        })).toBe(0);
+      }, 15_000);
+
+      it('lets it go when the visitor asks the page to forget, with the world still open', async () => {
+        expect(await renewalsDuring(async () => {
+          mount(due());
+          handshake(theFrame());
+          await settle();
+          byId('outer-menu').click();
+          byId('outer-forget').click();
+        })).toBe(0);
+        expect(window.sessionStorage.getItem(WORLD_PASS_KEY)).toBeNull();
+      }, 15_000);
+    });
+
+    it('a renewed pass goes to the frame as exactly a type and the pass: never the secret', async () => {
+      const realFetch = window.fetch;
+      window.fetch = (async (input: RequestInfo | URL) =>
+        String(input).endsWith('/world-pass')
+          ? new Response(JSON.stringify({ pass: 'pay.two', renew: 'sec1' }), { status: 200 })
+          : new Response('', { status: 404 })) as typeof fetch;
+      try {
+        // A pass already due: it is renewed a few seconds after the frame starts.
+        mount({ hash: formatWorldUrlHash(HOSTED), signIn: 'https://worlds.example/auth/who', options: { worldPass: { worldUrl: HOSTED, pass: 'pay.sig', at: Date.now() - 9 * 60_000, renew: 'sec0' } } });
+        handshake(theFrame());
+        for (let i = 0; i < 400 && !sent.some((m) => (m.data as { type?: unknown } | null)?.type === 'pass'); i++) await new Promise((r) => setTimeout(r, 20));
+        const posted = sent.filter((m) => (m.data as { type?: unknown } | null)?.type === 'pass').map((m) => m.data as Record<string, unknown>);
+        expect(posted).toHaveLength(1);
+        expect(Object.keys(posted[0]!).sort()).toEqual(['pass', 'type']);
+        expect(posted[0]!.pass).toBe('pay.two');
+      } finally {
+        window.fetch = realFetch;
+      }
+    }, 15_000);
+
+    it('a world opened with its pass hands the frame the pass, never the secret it is renewed with, which the tab keeps', async () => {
+      mount({ hash: formatWorldUrlHash(HOSTED), signIn: 'https://worlds.example/auth/who', options: { worldPass: { worldUrl: HOSTED, pass: 'pay.sig', at: Date.now(), renew: 'sec0' } } });
+      handshake(theFrame());
+      for (let i = 0; i < 20 && !begun.some((b) => b.world === HOSTED); i++) await new Promise((r) => setTimeout(r, 0));
+      const begin = begun.find((b) => b.world === HOSTED)!;
+      expect(begin.pass).toBe('pay.sig');
+      expect(JSON.stringify(begin)).not.toContain('sec0');
+      await settle();
+      expect(JSON.parse(window.sessionStorage.getItem(WORLD_PASS_KEY) ?? '{}')).toMatchObject({ worldUrl: HOSTED, pass: 'pay.sig', renew: 'sec0' });
+    });
+
+    it("the Sign in, and the page's own going for a pass, are to the address the page opened, never to one the frame names", async () => {
+      mount({ hash: formatWorldUrlHash(HOSTED), signIn: 'https://worlds.example/auth/who' });
+      say({ type: 'status', state: 'failed', url: 'https://worlds.example/w/w_other/index.veml', reason: 'refused' });
+      await settle();
+      expect(left).toEqual(['https://worlds.example/w/w_abc123?sign-in=now']);
+      say({ type: 'status', state: 'failed', url: 'https://worlds.example/w/w_other/index.veml', reason: 'refused' });
+      await settle();
+      expect(link().href).toBe('https://worlds.example/w/w_abc123?sign-in=now');
+    });
+
+    it('a world on that host but not at a world address gets no Sign in', () => {
+      mount({ hash: formatWorldUrlHash(WORLD), signIn: 'https://worlds.example/auth/who' });
+      say({ type: 'status', state: 'failed', url: WORLD, reason: 'refused' });
+      expect([link().textContent, link().href]).toEqual([STRINGS.ownPage, WORLD]);
+    });
+  });
+
   it("refused by its host: the page says so and offers the world's own page, in a new tab", () => {
     mount({ hash: formatWorldUrlHash(WORLD) });
     say({ type: 'status', state: 'failed', url: WORLD, reason: 'refused' });
@@ -1811,7 +2043,6 @@ describe('the Menu\'s rows', () => {
     }
     expect(byId('outer-look').firstElementChild?.nextElementSibling?.textContent).toBe('Style');
     expect(STRINGS.look).toBe('Style');
-    expect(STRINGS.forgot).toMatch(/the style/);
   });
 
   it('Settings, while a place is open, asks its frame to show the client\'s own settings: one fixed request, to that frame\'s origin alone, and the keyboard goes there', () => {
@@ -2156,8 +2387,8 @@ describe('getting a link: the world is handed to the service the page names', ()
     expect(byId('outer-card-note').textContent).toBe(STRINGS.leavingFor('publish.example'));
     // Nothing of the place is in those words until it is true: no file has gone.
     expect(STRINGS.leavingFor('publish.example')).not.toMatch(/sending/i);
-    // The frame was sent the file and nothing since.
-    expect(sent).toHaveLength(1);
+    // The frame was sent the file, and since then only the question for a picture of the view.
+    expect(sent.map((m) => m.data).slice(1)).toEqual([askPicture()]);
     comeBackReady();
     await until(() => handoff.submitted.length === 1);
     const handover = handoff.submitted[0]!;
@@ -2173,6 +2404,54 @@ describe('getting a link: the world is handed to the service the page names', ()
     // and that the form has gone.
     expect(JSON.parse(noted.get(PENDING_KEY)!)).toEqual({ state: handover.state, name: 'loft', service: SERVICE_ORIGIN, step: 'sent' });
     expect(field(handover, 'state')).toBe(handover.state);
+  });
+
+  it('Get a link takes a picture of the view: asked of the frame, kept beside the place, and sent as its preview', async () => {
+    mount();
+    await makeWorld();
+    byId('outer-publish').click();
+    await until(() => sent.some((m) => isPictureAsk(m.data)));
+    // Nothing leaves before the frame answers, or the wait for it runs out.
+    expect(handoff.went).toHaveLength(0);
+    const shot = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 5, 5]);
+    startedPorts.get(frames()[0]!)!.postMessage(pictureAnswer(shot));
+    await until(() => handoff.went.length === 1);
+    // Kept beside the place and not among its files: the place itself is as the visitor made it.
+    expect([...handoff.keptWorlds[0]!.picture!]).toEqual([...shot]);
+    expect(handoff.keptWorlds[0]!.files.map((f) => f.path)).toEqual(BUILT.files.map((f) => f.path));
+    comeBackReady();
+    await until(() => handoff.submitted.length === 1);
+    const handover = handoff.submitted[0]!;
+    expect(field(handover, 'picture')).toBe('thumbnail.jpg');
+    expect(handover.files.map((f) => f.path)).toEqual([...BUILT.files.map((f) => f.path), 'thumbnail.jpg']);
+    expect([...handover.files[handover.files.length - 1]!.bytes]).toEqual([...shot]);
+    expect(new TextDecoder().decode(handover.files.find((f) => f.path === 'index.veml')!.bytes)).toContain('<preview src="thumbnail.jpg"/>');
+    expect(JSON.parse(field(handover, 'manifest')!).files.map((f: { path: string }) => f.path)).toContain('thumbnail.jpg');
+  });
+
+  it('no picture is taken of a place only some people may see: the frame is not asked, and none is sent', async () => {
+    mount();
+    await makeWorld();
+    byId<HTMLInputElement>('outer-only').click();
+    byId('outer-publish').click();
+    await until(() => handoff.went.length === 1);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent.some((m) => isPictureAsk(m.data))).toBe(false);
+    expect(handoff.keptWorlds[0]!.picture).toBeUndefined();
+    comeBackReady();
+    await until(() => handoff.submitted.length === 1);
+    expect(field(handoff.submitted[0]!, 'picture')).toBeUndefined();
+    expect(handoff.submitted[0]!.files.map((f) => f.path)).toEqual(BUILT.files.map((f) => f.path));
+  });
+
+  it('a frame that gives no picture does not hold the place back: it goes as it is, with none', async () => {
+    mount();
+    await makeWorld();
+    byId('outer-publish').click();
+    await handedOver();
+    expect(handoff.keptWorlds[0]!.picture).toBeUndefined();
+    expect(field(handoff.submitted[0]!, 'picture')).toBeUndefined();
+    expect(handoff.submitted[0]!.files.map((f) => f.path)).toEqual(BUILT.files.map((f) => f.path));
   });
 
   it('ticking Only People I Allow hands it over restricted', async () => {
@@ -3535,10 +3814,19 @@ describe('the page registers no worker and opens no window on its own origin', (
 
   it('it opens a window in one place only, and that place refuses its own origin', () => {
     const opens = sources.flatMap(({ name, text }) => [...code(text).matchAll(/(?<!caches)\.open\(/g)].map(() => name));
-    expect(opens).toEqual(['outerPage.ts']);
+    // The second is the sign-in window of a world whose store names its own pass issuer (ownerSignIn.ts): at the
+    // page's issuer, and held to the same rule.
+    expect(opens).toEqual(['outerPage.ts', 'ownerSignIn.ts']);
     const page = sources.find((s) => s.name === 'outerPage.ts')!.text;
     const at = page.search(/win\.open\(/);
     expect(page.slice(at - 400, at)).toMatch(/mayOpenWindow\(url, win\.location\.origin\)/);
+    const signIn = code(sources.find((s) => s.name === 'ownerSignIn.ts')!.text);
+    // Its address is made, and held to the rule, before the visitor is asked; the click opens that address and no other.
+    const gate = signIn.search(/!mayOpenWindow\(address, win\.location\.origin\)\) return;/);
+    const there = signIn.search(/win\.open\(address, /);
+    expect(gate).toBeGreaterThan(0);
+    expect(there).toBeGreaterThan(gate);
+    expect(signIn.slice(gate, there)).not.toMatch(/address = /);
   });
 
   it('a window may be on any other web origin, and never on the page\'s own, whatever the address looks like', () => {
@@ -3712,8 +4000,10 @@ describe('the page holds no sign-in, and a frame is sent nothing but a file', ()
     expect(posting[0]!.text).toMatch(/to\.post\(importModels\(files\), mine\.origin\)/);
   });
 
-  it('there is no sign-in in the page at all: no pass, no publisher, no window to sign in through', () => {
-    const sources = outerSources();
+  // One file signs a visitor in, for a world whose store names its own pass issuer, and it is fetched only when a
+  // frame asks (outerOwnerSignIn.test.ts holds it to that). Everything else of the page is held to this.
+  it('there is no sign-in in what the page starts with: no pass, no publisher, no window to sign in through', () => {
+    const sources = outerSources().filter((s) => s.name !== 'ownerSignIn.ts');
     expect(sources.map((s) => s.name)).not.toEqual(expect.arrayContaining(['visitorPass.ts']));
     expect(sources.map((s) => s.name)).not.toEqual(expect.arrayContaining(['passChunk.ts']));
     for (const s of sources) {
@@ -3739,7 +4029,9 @@ describe('the page holds no sign-in, and a frame is sent nothing but a file', ()
       expect(value, key).not.toMatch(/Loft|loft\.glb|publish\.example/);
     }
     expect([...noted.keys()]).toEqual([PENDING_KEY]);
-    expect(NOTED_KEYS as readonly string[]).toEqual([PENDING_KEY, ADDED_NOTE_KEY]);
+    // The third note is the visitor's own places from a sign-in (One WebVerse), written only after one.
+    // The fourth is the edit-pass flow (net/editPass.ts), written only when the visitor asks to edit.
+    expect(NOTED_KEYS as readonly string[]).toEqual([PENDING_KEY, ADDED_NOTE_KEY, YOUR_PLACES_KEY, EDIT_FLOW_KEY, WORLD_PASS_KEY, HANDED_OFF_KEY]);
     expect(Object.keys(JSON.parse(noted.get(PENDING_KEY)!) as object).sort()).toEqual(['name', 'service', 'state', 'step']);
     expect([...kept.values(), ...noted.values()].join(' ')).not.toContain(TICKET);
   });
@@ -3976,5 +4268,199 @@ describe('the page names no host of its own', () => {
     expect(directive('form-action')).toBe("form-action 'none'");
     expect(html).toContain('<meta name="referrer" content="no-referrer" />');
     expect(html).not.toContain('<meta name="webverse-handoff"');
+  });
+});
+
+describe('making a dropped model a place, on the card for the visitor’s file', () => {
+  const REBUILT: ImportHandoff = {
+    title: 'My Loft',
+    files: [
+      { path: 'index.veml', bytes: bytes('<veml><metadata><title>My Loft</title></metadata><environment/></veml>') },
+      { path: 'assets/model.glb', bytes: bytes('glTF') },
+      { path: 'assets/sun.ab12.glb', bytes: bytes('sun') },
+    ],
+  };
+  /** The section, once its chunk has come in. */
+  const section = async (): Promise<HTMLDetailsElement> => {
+    await until(() => document.getElementById('outer-make') !== null);
+    return byId<HTMLDetailsElement>('outer-make');
+  };
+  /** What the page has sent the file's frame on its port since `from`. */
+  const onPort = (from = 0): unknown[] => sent.slice(from).filter((s) => s.target === 'port').map((s) => s.data);
+  const rebuilds = (from = 0) => onPort(from).map((d) => readPlaceRequest(d)).filter((r) => r !== null);
+  /** The frame, from its side of the port: the rebuilt world, or the visitor's place. */
+  const fromFrame = (data: unknown): void => startedPorts.get(theFrame())!.postMessage(data);
+  const press = (label: string): HTMLButtonElement => {
+    const found = [...byId('outer-make').querySelectorAll('button')].find((b) => b.textContent === label);
+    if (!found) throw new Error(`no button ${label}`);
+    return found;
+  };
+  const note = (): string => byId('outer-make-note').textContent ?? '';
+
+  it('sits on the card above Get a link and the folder, open with a mouse and folded on a phone', async () => {
+    mount();
+    await makeWorld();
+    const place = await section();
+    expect(place.open).toBe(true);
+    expect(place.compareDocumentPosition(byId('outer-publish')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(place.compareDocumentPosition(byId('outer-save')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(place.querySelector('summary')?.textContent).toBe(PLACE_STRINGS.heading);
+    page?.dispose();
+    mount({ options: { touch: true } });
+    await makeWorld();
+    expect((await section()).open).toBe(false);
+  });
+
+  it('Daylight sends the same files back to be made again, with the sun and its sky and the name in the field', async () => {
+    mount();
+    await makeWorld();
+    await section();
+    const from = sent.length;
+    byId<HTMLInputElement>('outer-name').value = 'My Loft';
+    press(PLACE_STRINGS.daylight).click();
+    await until(() => rebuilds(from).length === 1);
+    expect(rebuilds(from)[0]).toEqual({ options: { lighting: 'outdoor', proceduralSky: true }, title: 'My Loft' });
+    expect(readImportModels(onPort(from)[0])?.map((m) => m.name)).toEqual(['loft.glb']);
+    expect(press(PLACE_STRINGS.daylight).getAttribute('aria-pressed')).toBe('true');
+    expect(press(PLACE_STRINGS.asMade).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('the rebuilt world is the one saved and the one Get a link hands over, and the card is not reset by it', async () => {
+    mount();
+    await makeWorld();
+    await section();
+    byId<HTMLInputElement>('outer-name').value = 'My Loft';
+    byId<HTMLInputElement>('outer-make-ground').click();
+    await until(() => rebuilds().length === 1);
+    fromFrame(importHandoff(REBUILT.title, REBUILT.files));
+    say({ type: 'import', state: 'opened' });
+    await until(() => note() === PLACE_STRINGS.made);
+    // The card stays as the visitor left it: the name they typed, the tick they set.
+    expect(byId<HTMLInputElement>('outer-name').value).toBe('My Loft');
+    expect(byId<HTMLInputElement>('outer-make-ground').checked).toBe(true);
+    // Saved: the rebuilt files.
+    const written: string[] = [];
+    const dir = {
+      getDirectoryHandle: async () => dir,
+      getFileHandle: async (name: string) => ({ createWritable: async () => ({ write: async () => void written.push(name), close: async () => undefined }) }),
+    };
+    (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker = async () => dir;
+    try {
+      byId('outer-save').click();
+      await until(() => written.length === REBUILT.files.length);
+      expect(written).toContain('sun.ab12.glb');
+    } finally {
+      delete (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker;
+    }
+    // Handed over: the rebuilt files.
+    byId('outer-publish').click();
+    await until(() => handoff.keptWorlds.length === 1);
+    expect(handoff.keptWorlds[0]!.files.map((f) => f.path)).toEqual(REBUILT.files.map((f) => f.path));
+  });
+
+  it('Start here asks the frame where the visitor is and starts the world there; Reset takes it out again', async () => {
+    mount();
+    await makeWorld();
+    await section();
+    let from = sent.length;
+    press(PLACE_STRINGS.startHere).click();
+    await until(() => onPort(from).some((d) => isPoseAsk(d)));
+    fromFrame(poseAnswer({ x: 1, y: 0, z: -2, yawDeg: 90 }));
+    await until(() => rebuilds(from).length === 1);
+    expect(rebuilds(from)[0]!.options).toEqual({ entry: { position: { x: 1, y: 0, z: -2 }, yawDeg: 90 } });
+    // Only the start changed: the world is made again to be saved, with the view kept as it is.
+    expect(rebuilds(from)[0]!.keepView).toBe(true);
+    fromFrame(importHandoff(REBUILT.title, REBUILT.files));
+    say({ type: 'import', state: 'opened' });
+    await until(() => note() === PLACE_STRINGS.made);
+    from = sent.length;
+    press(PLACE_STRINGS.reset).click();
+    await until(() => rebuilds(from).length === 1);
+    expect(rebuilds(from)[0]!.options).toEqual({});
+    expect(rebuilds(from)[0]!.keepView).toBe(true);
+  });
+
+  it('Start here with the visitor in no world yet says so, and rebuilds nothing', async () => {
+    mount();
+    await makeWorld();
+    await section();
+    const from = sent.length;
+    press(PLACE_STRINGS.startHere).click();
+    await until(() => onPort(from).some((d) => isPoseAsk(d)));
+    fromFrame(poseAnswer(null));
+    await until(() => note() === PLACE_STRINGS.notInside);
+    expect(rebuilds(from)).toEqual([]);
+  });
+
+  it('a door is added with its label, listed with Remove, and removed', async () => {
+    mount();
+    await makeWorld();
+    await section();
+    let from = sent.length;
+    byId<HTMLInputElement>('outer-make-door-url').value = LOBBY;
+    byId<HTMLInputElement>('outer-make-door-label').value = 'Home base';
+    byId('outer-make-door-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    await until(() => rebuilds(from).length === 1);
+    expect(rebuilds(from)[0]!.options).toEqual({ links: [{ url: LOBBY, label: 'Home base' }] });
+    expect(byId('outer-make-doors').textContent).toContain('Home base');
+    from = sent.length;
+    byId('outer-make-doors').querySelector('button')!.click();
+    await until(() => rebuilds(from).length === 1);
+    expect(rebuilds(from)[0]!.options).toEqual({});
+    expect(byId('outer-make-doors').querySelectorAll('li')).toHaveLength(0);
+  });
+
+  it('a door that is not a web address is refused in words, and nothing is rebuilt', async () => {
+    mount();
+    await makeWorld();
+    await section();
+    const from = sent.length;
+    byId<HTMLInputElement>('outer-make-door-url').value = 'javascript:alert(1)';
+    byId('outer-make-door-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    await until(() => note() === PLACE_STRINGS.doorAddress);
+    expect(rebuilds(from)).toEqual([]);
+  });
+
+  it('My own sky: an .hdr gets the one sentence and changes nothing; a PNG is sent as the sky', async () => {
+    mount();
+    await makeWorld();
+    await section();
+    const from = sent.length;
+    const pick = (f: File): void => {
+      const input = byId<HTMLInputElement>('outer-make-sky-file');
+      Object.defineProperty(input, 'files', { configurable: true, value: [f] });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    pick(file('studio.hdr'));
+    await until(() => note() === PLACE_STRINGS.skyKind);
+    expect(rebuilds(from)).toEqual([]);
+    expect(press(PLACE_STRINGS.asMade).getAttribute('aria-pressed')).toBe('true');
+    pick(file('dusk.png', 'PNG'));
+    await until(() => rebuilds(from).length === 1);
+    expect(rebuilds(from)[0]!.options.sky?.name).toBe('dusk.png');
+    expect(new TextDecoder().decode(rebuilds(from)[0]!.options.sky?.bytes)).toBe('PNG');
+  });
+
+  it('a Blender world is made again from Blender’s output, which its window handed back with the world', async () => {
+    mount();
+    choose(file('room.blend', 'BLENDER'));
+    await until(() => byId('outer-notice-act').textContent === STRINGS.blendTake);
+    const convert = blend.opened[0]!;
+    post(importSignal('waiting'), { source: convert, origin: blenderOrigin() });
+    await until(() => convert.posted.length === 1);
+    byId('outer-notice-act').click();
+    const take = blend.opened[blend.opened.length - 1]!;
+    const blender = [{ path: '/out/scene.glb', bytes: bytes('glTF') }];
+    post(importHandoff(BUILT.title, BUILT.files, blender), { source: take, origin: blenderOrigin() });
+    await until(() => pageState() === 'import');
+    say({ type: 'import', state: 'ready' });
+    say({ type: 'import', state: 'opened' });
+    await until(() => shown('outer-card'));
+    await section();
+    const from = sent.length;
+    byId<HTMLInputElement>('outer-make-ground').click();
+    await until(() => rebuilds(from).length === 1);
+    expect(rebuilds(from)[0]!.blender).toEqual({ '/out/scene.glb': blender[0]!.bytes });
+    expect(readImportModels(onPort(from)[0])?.map((m) => m.name)).toEqual(['room.blend']);
   });
 });

@@ -1,0 +1,4 @@
+# Written by make.mjs; made again whenever they are wanted.
+terrain/
+planet.json
+world.veml

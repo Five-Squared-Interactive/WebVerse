@@ -22,8 +22,8 @@
  *
  *  - `readHandoffTarget`: where this deployment hands worlds over.
  *  - `askAddress`: where the tab goes first, with no file.
- *  - `buildHandover`, `submitHandover`: what is sent, and the form that
- *    carries it. The address to come back to is worked out from the page's
+ *  - `buildHandover`: what is sent. The form that carries it is made by
+ *    `submitHandover` (handoffForm.ts, fetched with the hand-over). The address to come back to is worked out from the page's
  *    own, never from anything a frame or a world supplied.
  *  - `readReturn`: what the page believes of the fragment it comes back
  *    with. Only a return this tab is waiting for, and only an address the
@@ -31,10 +31,12 @@
  *  - `notePending`, `keepWorld` and their readers: leaving unloads the page,
  *    so the tab notes that it left and the world's files are kept in the
  *    place the caller hands in, to be shown again if the visitor comes back
- *    without posting.
+ *    without posting. A picture taken of the place as the visitor left is
+ *    kept beside the files by the caller, never among them: it becomes a
+ *    file of the place only in the form (publishPicture.ts).
  *
  * Where notes and files are kept is the caller's to supply; this module
- * names no storage. The one piece of DOM is the form.
+ * names no storage and touches no page.
  */
 import { importHandoff, readImportHandoff } from '../import/importHandoff';
 import { IMPORT_PREFIX } from '../import/worldInMemory';
@@ -54,6 +56,8 @@ const STATE = /^[A-Za-z0-9_-]{16,128}$/;
 const TICKET = /^[A-Za-z0-9_.-]{1,200}$/;
 /** The version of the hand-over a form with a ticket is. */
 const TICKET_VERSION = '2';
+/** The file a picture taken of a place is sent as. */
+export const PICTURE_PATH = 'thumbnail.jpg';
 /** Every fragment key a return may use; all are removed together. */
 const RETURN_KEYS = [RETURN_KEY, 'state', 'world', 'page', 'visibility', 'ticket'];
 
@@ -70,6 +74,8 @@ export interface HandoffTarget {
 export interface HandoverWorld {
   title: string;
   files: ReadonlyArray<{ path: string; bytes: Uint8Array }>;
+  /** A picture of the place as the visitor saw it when they asked for a link: JPEG bytes, not one of the files. */
+  picture?: Uint8Array;
 }
 
 /** A hand-over ready to submit. */
@@ -122,13 +128,6 @@ export interface KeptStore {
   put(url: string, bytes: Uint8Array, contentType: string): Promise<void>;
   get(url: string): Promise<Uint8Array | null>;
   delete(url: string): Promise<void>;
-}
-
-/** What the form needs of the browser. */
-export interface FormEnv {
-  document: Document;
-  File: typeof File;
-  DataTransfer: typeof DataTransfer;
 }
 
 const isThisMachine = (hostname: string): boolean => hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
@@ -230,6 +229,11 @@ export function buildHandover(o: {
   state: string;
   /** The ticket the service gave when the tab came back ready. With one, it and the version are the first two fields. */
   ticket?: string;
+  /**
+   * The world's `thumbnail.jpg` is a picture the page took of the place. It is named to the service only when it
+   * is among the files and the place is for anyone: a service keeps no such picture of a place only some may see.
+   */
+  picture?: boolean;
 }): Handover | { refused: 'not-a-world' | 'no-return' | 'no-state' | 'no-ticket' } {
   if (!STATE.test(o.state)) return { refused: 'no-state' };
   if (o.ticket !== undefined && !TICKET.test(o.ticket)) return { refused: 'no-ticket' };
@@ -247,47 +251,11 @@ export function buildHandover(o: {
       ['state', o.state],
       ['name', oneLine(o.name) || oneLine(world.title)],
       ['visibility', o.restricted ? 'restricted' : 'public'],
+      ...(o.picture && !o.restricted && world.files.some((f) => f.path === PICTURE_PATH) ? ([['picture', PICTURE_PATH]] as Array<[string, string]>) : []),
       ['manifest', JSON.stringify(manifest)],
     ],
     files: world.files.map((f) => ({ path: f.path, bytes: f.bytes })),
   };
-}
-
-/**
- * Submits `handover` as a form, which takes this tab to the service's page.
- *
- * A real form and not a request made by script: the browser then goes to
- * the service with the files in hand, so the service's page is the next
- * thing the visitor sees, and the service can tie the files to this browser
- * with a cookie of its own. The files are given to a file input through a
- * `DataTransfer`, the one way a script can fill one. Each file's name is
- * the same word: paths are in the manifest.
- */
-export function submitHandover(env: FormEnv, handover: Handover): void {
-  const doc = env.document;
-  const form = doc.createElement('form');
-  form.method = 'post';
-  form.enctype = 'multipart/form-data';
-  form.action = handover.action;
-  form.target = '_self';
-  form.hidden = true;
-  for (const [name, value] of handover.fields) {
-    const input = doc.createElement('input');
-    input.type = 'hidden';
-    input.name = name;
-    input.value = value;
-    form.append(input);
-  }
-  const files = doc.createElement('input');
-  files.type = 'file';
-  files.name = 'file';
-  files.multiple = true;
-  const transfer = new env.DataTransfer();
-  for (const f of handover.files) transfer.items.add(new env.File([f.bytes as BlobPart], 'file', { type: 'application/octet-stream' }));
-  files.files = transfer.files;
-  form.append(files);
-  doc.body.append(form);
-  form.submit();
 }
 
 /**

@@ -42,8 +42,8 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import type { Quaternion } from '@babylonjs/core/Maths/math.vector';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { Scene } from '@babylonjs/core/scene';
-import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera';
-import type { LocomotionInputSource } from '../input/desktopInput';
+import type { TargetCamera } from '@babylonjs/core/Cameras/targetCamera';
+import type { LocomotionInputSource, MoveAxes } from '../input/desktopInput';
 import {
   MAX_HEIGHT_Y,
   MIN_HEIGHT_Y,
@@ -361,6 +361,8 @@ export interface FirstPersonController {
   tick(dtS: number): void;
   readonly yaw: number;
   readonly pitch: number;
+  /** The view's turn about the way it faces, in radians; 0 unless a script set one. */
+  readonly roll: number;
   /** Feet position (the collider mesh position) — cloned, safe to mutate. */
   feetPosition(): Vector3;
   /**
@@ -428,21 +430,23 @@ export interface FirstPersonController {
    * mouse-look/camera-relative axes: the caller supplies the world direction
    * (head-relative in VR). Non-finite deltas are a no-op.
    */
-  moveFeetWithCollisions(worldDx: number, worldDz: number, dtS: number): Vector3;
+  moveFeetWithCollisions(worldDx: number, worldDz: number, dtS: number, stick?: MoveAxes): Vector3;
   /**
    * Set the camera heading (the `Camera.SetRotation` seam). The
    * controller drives `camera.rotation` from `yaw`/`pitch` every tick, so a
    * direct `camera.rotation` write is reverted — feeding yaw/pitch back here is
    * the correct seam. `pitch` is clamped to ±MAX_PITCH_RAD. LH Y-up convention
-   * (yaw 0 faces +Z; do NOT improvise handedness).
+   * (yaw 0 faces +Z; do NOT improvise handedness). `rollRad` turns the view
+   * about the way it faces and stays until set again; left out, the roll is
+   * kept.
    */
-  setOrientation(yawRad: number, pitchRad: number): void;
+  setOrientation(yawRad: number, pitchRad: number, rollRad?: number): void;
   /**
    * Seats the visitor (a vehicle's driver): while `seat` is set, each tick (given its seconds) puts the feet where it says and turns
    * the view by its `turnRad`, with no walking, jumping or falling; looking about stays free. `null` gets up again,
    * from where the seat last put them. A seat that answers null leaves them where they are for that tick.
    */
-  setSeat(seat: ((dtS: number) => { feet: Vector3; turnRad: number } | null) | null): void;
+  setSeat(seat: ((dtS: number, axes?: MoveAxes) => { feet: Vector3; turnRad: number } | null) | null): void;
   /**
    * External-position-control: while active, `tick()` suppresses its
    * OWN motion (WASD/gravity/mouse-look-driven camera sync) so an EXTERNAL owner
@@ -482,7 +486,7 @@ export interface FirstPersonController {
 
 export function createFirstPersonController(
   scene: Scene,
-  camera: FreeCamera,
+  camera: TargetCamera,
   input: LocomotionInputSource,
   spawnFeet: Vector3,
   walkables: WalkableSource,
@@ -508,9 +512,9 @@ export function createFirstPersonController(
   };
 
   // The controller owns the camera: Babylon's built-in camera inputs are
-  // never attached, and any default input bindings are dropped so nothing
-  // else can move it (no Cameras/Inputs side-effect imports — dead weight).
-  camera.inputs.clear();
+  // never attached, and a camera that came with default bindings has them
+  // dropped so nothing else can move it. The shell's own cameras have none.
+  camera.inputs?.clear();
 
   // The capsule: a bare Mesh (no geometry needed — `moveWithCollisions`
   // collides the ELLIPSOID against meshes with checkCollisions=true). With
@@ -524,6 +528,8 @@ export function createFirstPersonController(
 
   let yaw = options.initialYawRad ?? 0;
   let pitch = Number.isFinite(options.initialPitchRad) ? clampPitch(options.initialPitchRad!) : 0;
+  // The view's turn about the way it faces, which a script sets; looking about leaves it alone.
+  let roll = 0;
   let verticalVelocityMps = 0;
   // The raw look delta (px) consumed+applied on the most recent tick;
   // the non-destructive source for the `look` inputevent + `Input.GetLookValue`.
@@ -542,7 +548,7 @@ export function createFirstPersonController(
   let upBeforeExternal: Vector3 | null = null;
   // §5.1 fly (noclip inspection) — see the interface doc.
   let flyMode = false;
-  let seat: ((dtS: number) => { feet: Vector3; turnRad: number } | null) | null = null;
+  let seat: ((dtS: number, axes?: MoveAxes) => { feet: Vector3; turnRad: number } | null) | null = null;
   // The water profile's swim mode: set by the tick that swam, cleared by one that did not.
   let swimming = false;
   // The floating view's swell: its clock, and how much of it shows (0 to 1).
@@ -558,7 +564,14 @@ export function createFirstPersonController(
       collider.position.y + EYE_HEIGHT_M - diveShown * SWIM_DIVE_DROP_M + bob,
       collider.position.z,
     );
-    camera.rotation.set(pitch, yaw, 0);
+    camera.rotation.set(pitch, yaw, roll);
+    // The engine turns the up vector with a roll only when the roll changes, so with one held the view's top is
+    // worked out from the whole rotation each frame; without one, the up vector is world up, as it always was.
+    const rolled = roll !== 0;
+    if (camera.updateUpVectorFromRotation !== rolled) {
+      camera.updateUpVectorFromRotation = rolled;
+      if (!rolled && !camera.rotationQuaternion) camera.upVector.copyFrom(Vector3.Up());
+    }
   };
   syncCamera();
 
@@ -995,7 +1008,7 @@ export function createFirstPersonController(
 
       syncCamera();
     },
-    moveFeetWithCollisions(worldDx: number, worldDz: number, dtS: number): Vector3 {
+    moveFeetWithCollisions(worldDx: number, worldDz: number, dtS: number, stick?: MoveAxes): Vector3 {
       // The VR translation seam. Applies a WORLD-space
       // horizontal move (already speed·dt-scaled by the caller's
       // `computeHorizontalMove` with the head yaw) THROUGH the SAME
@@ -1010,6 +1023,18 @@ export function createFirstPersonController(
       }
       const dt = clampDt(dtS);
       if (dt === 0) return collider.position.clone();
+      // Seated, in a headset: this step is the only one there is, so it runs the seat, with the headset's stick
+      // for the seat to drive by. The seat carries the feet; the walking move is not theirs to make.
+      if (seat) {
+        const at = seat(dt, stick);
+        carriedTurn = 0;
+        if (at && Number.isFinite(at.feet.x + at.feet.y + at.feet.z)) {
+          collider.position.copyFrom(at.feet);
+          if (Number.isFinite(at.turnRad)) carriedTurn = at.turnRad;
+        }
+        verticalVelocityMps = 0;
+        return collider.position.clone();
+      }
       // In water the VR move swims too: the same core, scaled to the swim
       // speed from the walk speed the caller used; no vertical input in VR.
       const surfaceY = waterAtFeet();
@@ -1076,11 +1101,16 @@ export function createFirstPersonController(
       collider.computeWorldMatrix(true);
       syncCamera();
     },
-    setOrientation(yawRad: number, pitchRad: number): void {
+    get roll(): number {
+      return roll;
+    },
+    setOrientation(yawRad: number, pitchRad: number, rollRad?: number): void {
       if (disposed) return;
       if (!Number.isFinite(yawRad) || !Number.isFinite(pitchRad)) return;
+      if (rollRad !== undefined && !Number.isFinite(rollRad)) return;
       yaw = yawRad;
       pitch = clampPitch(pitchRad);
+      if (rollRad !== undefined) roll = Math.abs(rollRad) < 1e-9 ? 0 : rollRad;
       syncCamera();
     },
     setExternalPositionControl(active: boolean): void {

@@ -8,6 +8,7 @@ import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
 import { Scene } from '@babylonjs/core/scene';
 import type { VemlPrimitiveType } from '../../src/veml/documentModel';
 import { VEML_PRIMITIVE_TYPES } from '../../src/veml/documentModel';
+import { setDefaultLook } from '../../src/scene/environment/defaultLook';
 import {
   createPrimitiveMaterial,
   createPrimitiveMesh,
@@ -110,6 +111,29 @@ describe('createPrimitiveMaterial (Story 2.3 AC1)', () => {
     expect(opaque.alpha).toBe(1);
     const translucent = createPrimitiveMaterial('m2', '#ff000080', w.scene);
     expect(translucent.alpha).toBeCloseTo(0.502, 2);
+    w.dispose();
+  });
+
+  it('under the default look gives a dim, broad highlight, so a shape reads by its light and shade and not a hot white spot', () => {
+    const w = makeScene();
+    setDefaultLook(w.scene, true);
+    const m = createPrimitiveMaterial('m3', '#e8e4dc', w.scene);
+    const { r, g, b } = m.specularColor;
+    expect(Math.max(r, g, b)).toBeLessThanOrEqual(0.2);
+    expect(Math.min(r, g, b)).toBeGreaterThan(0);
+    expect(m.specularPower).toBeLessThanOrEqual(48);
+    // The default look stands down (a light arrived): the highlight is the material's own again.
+    setDefaultLook(w.scene, false);
+    expect([m.specularColor.r, m.specularColor.g, m.specularColor.b]).toEqual([1, 1, 1]);
+    expect(m.specularPower).toBe(64);
+    w.dispose();
+  });
+
+  it('in a world with a look of its own keeps the full white highlight every primitive had', () => {
+    const w = makeScene();
+    const m = createPrimitiveMaterial('m4', '#e8e4dc', w.scene);
+    expect([m.specularColor.r, m.specularColor.g, m.specularColor.b]).toEqual([1, 1, 1]);
+    expect(m.specularPower).toBe(64);
     w.dispose();
   });
 });
